@@ -1043,6 +1043,7 @@ class TypedQuerySuccess<T> extends TypedQueryResult<T> {
     this.value, {
     this.logLines = const <String>[],
     this.hasPendingWrites = false,
+    this.fromCache = false,
   });
 
   final T value;
@@ -1050,6 +1051,11 @@ class TypedQuerySuccess<T> extends TypedQueryResult<T> {
 
   /// Whether optimistic updates currently affect [value].
   final bool hasPendingWrites;
+
+  /// Whether [value] is the cached seed of a new subscription: the result
+  /// kept after an earlier subscription to the same query was cancelled. It
+  /// may be stale; a result confirmed by the server follows.
+  final bool fromCache;
 }
 
 class TypedQueryLoading<T> extends TypedQueryResult<T> {
@@ -1063,11 +1069,17 @@ class TypedQueryError<T> extends TypedQueryResult<T> {
     this.message, {
     this.data,
     this.logLines = const <String>[],
+    this.fromCache = false,
   });
 
   final String message;
   final Object? data;
   final List<String> logLines;
+
+  /// Whether this error is the cached seed of a new subscription (see
+  /// [TypedQuerySuccess.fromCache]). A value the bindings fail to decode
+  /// keeps the flag of the result it came from.
+  final bool fromCache;
 }
 
 /// Converts a raw query [event] into a typed result.
@@ -1082,7 +1094,12 @@ TypedQueryResult<T> typedQueryResult<T>(
   String functionName,
 ) {
   switch (event) {
-    case QuerySuccess(:final value, :final logLines, :final hasPendingWrites):
+    case QuerySuccess(
+      :final value,
+      :final logLines,
+      :final hasPendingWrites,
+      :final fromCache,
+    ):
       final T decoded;
       try {
         decoded = decode(value);
@@ -1091,17 +1108,29 @@ TypedQueryResult<T> typedQueryResult<T>(
           'Failed to decode \$functionName result: \$error',
           data: error,
           logLines: logLines,
+          fromCache: fromCache,
         );
       }
       return TypedQuerySuccess<T>(
         decoded,
         logLines: logLines,
         hasPendingWrites: hasPendingWrites,
+        fromCache: fromCache,
       );
     case QueryLoading(:final hasPendingWrites):
       return TypedQueryLoading<T>(hasPendingWrites: hasPendingWrites);
-    case QueryError(:final message, :final data, :final logLines):
-      return TypedQueryError<T>(message, data: data, logLines: logLines);
+    case QueryError(
+      :final message,
+      :final data,
+      :final logLines,
+      :final fromCache,
+    ):
+      return TypedQueryError<T>(
+        message,
+        data: data,
+        logLines: logLines,
+        fromCache: fromCache,
+      );
   }
 }
 

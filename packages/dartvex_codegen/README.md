@@ -23,6 +23,7 @@ CLI code generator for [Convex](https://convex.dev) backends. Generates type-saf
 | **[`dartvex_codegen`](https://pub.dev/packages/dartvex_codegen)** | CLI code generator — type-safe Dart bindings from function validators |
 | [`dartvex_local`](https://pub.dev/packages/dartvex_local) | Offline support — SQLite cache, mutation queue |
 | [`dartvex_auth_better`](https://pub.dev/packages/dartvex_auth_better) | Better Auth adapter |
+| [`dartvex_auth2_convex`](https://pub.dev/packages/dartvex_auth2_convex) | Convex Auth (`@convex-dev/auth` v2) adapter |
 
 Source and full docs: [github.com/AndreFrelicot/dartvex](https://github.com/AndreFrelicot/dartvex)
 
@@ -30,7 +31,7 @@ Source and full docs: [github.com/AndreFrelicot/dartvex](https://github.com/Andr
 
 ```yaml
 dev_dependencies:
-  dartvex_codegen: ^0.3.0
+  dartvex_codegen: ^0.4.2
 ```
 
 Requires Dart `^3.7.0`.
@@ -38,12 +39,13 @@ Requires Dart `^3.7.0`.
 The generated bindings call `dartvex` APIs such as
 `ConvexFunctionCaller.paginatedQuery` and `QueryLoading` (0.2.0), and
 generated mutations forward an optional optimistic update to
-`ConvexFunctionCaller.mutate` (0.3.0), so use the `dartvex` release that
-matches this generator. The application consuming the generated code needs:
+`ConvexFunctionCaller.mutate` (0.3.0), and generated query results read
+`QuerySuccess.fromCache` / `QueryError.fromCache` (0.4.0), so use the
+`dartvex` release that matches this generator. The application consuming the generated code needs:
 
 ```yaml
 dependencies:
-  dartvex: ^0.3.0
+  dartvex: ^0.4.2
 ```
 
 ## Usage
@@ -156,6 +158,11 @@ subscription.stream.listen((result) {
 });
 ```
 
+`TypedQuerySuccess.fromCache` (and `TypedQueryError.fromCache`) is `true` for
+the cached seed a new subscription replays before the server answers: the
+result kept after an earlier subscription to the same query was cancelled. It
+may be stale, so skip it for a value you act on.
+
 A server value the bindings cannot decode (for example an enum value added
 after generation) arrives as a `TypedQueryError` rather than a stream error.
 Paginated queries return a `TypedConvexPaginatedQuery<T>` (`stream`,
@@ -193,6 +200,8 @@ await api.messages.send(
   apart at runtime. Members with the same runtime shape (for example
   `v.string()` and `v.id("users")`, or objects without a distinct literal
   discriminator field) make generation fail with an "Ambiguous union" error.
+  A union nested in a union is flattened first: its members become members of
+  the outer union.
 - Records with string, id, or literal-union keys become `Map<String, V>`.
 - Field names are converted to camelCase. If a system field collides with a
   user field (`_id` next to `id`), the system field is renamed (`systemId`,

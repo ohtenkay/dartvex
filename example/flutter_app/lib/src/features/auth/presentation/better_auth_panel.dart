@@ -1,9 +1,7 @@
 import 'package:dartvex_auth_better/dartvex_auth_better.dart';
 import 'package:dartvex/dartvex.dart';
 import 'package:dartvex_flutter/dartvex_flutter.dart';
-// Keep the declared Flutter SDK floor, which predates material_ui.
-// ignore: deprecated_member_use
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../shared/presentation/conversation_widgets.dart';
 import '../../shared/presentation/concierge_design.dart';
@@ -41,7 +39,9 @@ class _BetterAuthPanelState extends State<BetterAuthPanel>
 
   Future<void> _submit() async {
     final authClient = widget.authClient;
-    if (authClient == null) return;
+    // One request at a time: the keyboard's submit action stays active while
+    // the button is disabled.
+    if (authClient == null || _isLoading) return;
 
     setState(() {
       _isLoading = true;
@@ -51,15 +51,15 @@ class _BetterAuthPanelState extends State<BetterAuthPanel>
     try {
       final email = widget.emailController.text.trim();
       final password = widget.passwordController.text;
-      widget.provider.email = email;
-      widget.provider.password = password;
+      // Neither call keeps the password; login() reuses the session created.
       if (_isSignUp) {
         await widget.provider.signUp(
           name: widget.nameController.text.trim(),
           email: email,
           password: password,
-          onIdToken: (_) {},
         );
+      } else {
+        await widget.provider.signIn(email: email, password: password);
       }
       await authClient.login();
     } catch (error) {

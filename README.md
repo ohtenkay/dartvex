@@ -60,19 +60,20 @@ void main() async {
 
 | Package | Description | Version |
 |---------|-------------|---------|
-| [`dartvex`](packages/dartvex/) | Core client — WebSocket sync, subscriptions, auth | 0.3.0 |
-| [`dartvex_flutter`](packages/dartvex_flutter/) | Flutter widgets — Provider, Query, Mutation | 0.3.0 |
-| [`dartvex_codegen`](packages/dartvex_codegen/) | CLI code generator — type-safe Dart bindings from function validators | 0.3.0 |
-| [`dartvex_local`](packages/dartvex_local/) | Offline support — SQLite cache, mutation queue | 0.3.0 |
-| [`dartvex_auth_better`](packages/dartvex_auth_better/) | Better Auth adapter | 0.3.0 |
+| [`dartvex`](packages/dartvex/) | Core client — WebSocket sync, subscriptions, auth | 0.4.2 |
+| [`dartvex_flutter`](packages/dartvex_flutter/) | Flutter widgets — Provider, Query, Mutation | 0.4.2 |
+| [`dartvex_codegen`](packages/dartvex_codegen/) | CLI code generator — type-safe Dart bindings from function validators | 0.4.2 |
+| [`dartvex_local`](packages/dartvex_local/) | Offline support — SQLite cache, mutation queue | 0.4.2 |
+| [`dartvex_auth_better`](packages/dartvex_auth_better/) | Better Auth adapter | 0.4.2 |
+| [`dartvex_auth2_convex`](packages/dartvex_auth2_convex/) | Convex Auth (`@convex-dev/auth` v2) adapter | 0.1.1 |
 
-Packages are versioned and released independently. Minimum SDKs: `dartvex`
-and `dartvex_auth_better` Dart 3.6, `dartvex_codegen` Dart 3.7,
+Packages are versioned and released independently. Minimum SDKs: `dartvex`,
+`dartvex_auth_better` and `dartvex_auth2_convex` Dart 3.6, `dartvex_codegen` Dart 3.7,
 `dartvex_local` Dart 3.10, `dartvex_flutter` Dart 3.10 / Flutter 3.38.1
 (iOS 15 / macOS 12 on Apple platforms).
 
-**Convex compatibility:** Dartvex 0.3.0 implements the sync protocol of the
-official Convex JavaScript client **1.49.0** (`convexSyncApiVersion`, sent
+**Convex compatibility:** Dartvex 0.4.2 implements the sync protocol of the
+official Convex JavaScript client **1.51.0** (`convexSyncApiVersion`, sent
 as the default API version); behavior described as matching "the official
 client" refers to that release.
 
@@ -127,11 +128,11 @@ They pair with the official [`convex/agent-skills`](https://github.com/convex/ag
 ```yaml
 # pubspec.yaml
 dependencies:
-  dartvex: ^0.3.0
-  dartvex_flutter: ^0.3.0  # If using Flutter
+  dartvex: ^0.4.2
+  dartvex_flutter: ^0.4.2  # If using Flutter
 
 dev_dependencies:
-  dartvex_codegen: ^0.3.0  # For code generation
+  dartvex_codegen: ^0.4.2  # For code generation
 ```
 
 ### 2. Configure your client
@@ -226,12 +227,11 @@ final result = await client.action('ai:summarize', {
 final authClient = BetterAuthClient(
   baseUrl: 'https://your-deployment.convex.cloud',
 );
-final provider = ConvexBetterAuthProvider(client: authClient)
-  ..email = 'user@example.com'
-  ..password = 'securePassword';
+final provider = ConvexBetterAuthProvider(client: authClient);
 
 final client = ConvexClient('https://your-deployment.convex.cloud');
 final authedClient = client.withAuth(provider);
+await provider.signIn(email: 'user@example.com', password: 'securePassword');
 await authedClient.login();
 
 // Sign out through the wrapper, so the Convex client is signed out too:

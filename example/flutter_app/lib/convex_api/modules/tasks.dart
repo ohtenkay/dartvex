@@ -3,6 +3,7 @@
 
 import '../runtime.dart';
 import '../schema.dart';
+
 import 'package:dartvex/dartvex.dart';
 
 class TasksApi {
@@ -22,6 +23,9 @@ class TasksApi {
     return _decodeAdvanceTaskResult(raw$);
   }
 
+  ConvexMutationReference<AdvanceTaskArgs, AdvanceTaskResult>
+  get advanceTaskMutation => advanceTaskMutationReference;
+
   Future<double> clearTasks({OptimisticUpdate? optimisticUpdate}) async {
     final raw$ = await _client.mutate(
       'tasks:clearTasks',
@@ -30,6 +34,9 @@ class TasksApi {
     );
     return expectDouble(raw$, label: 'ClearTasksResult');
   }
+
+  ConvexMutationReference<NoArgs, double> get clearTasksMutation =>
+      clearTasksMutationReference;
 
   Future<TasksId> createTask({
     required String? assignee,
@@ -56,6 +63,9 @@ class TasksApi {
     );
     return TasksId(expectString(raw$, label: 'CreateTaskResult'));
   }
+
+  ConvexMutationReference<CreateTaskArgs, TasksId> get createTaskMutation =>
+      createTaskMutationReference;
 
   Future<List<ListBoardResultItem>> listBoard() async {
     final raw$ = await _client.query(
@@ -88,6 +98,9 @@ class TasksApi {
     );
   }
 
+  ConvexQueryReference<NoArgs, List<ListBoardResultItem>> get listBoardQuery =>
+      listBoardQueryReference;
+
   Future<double> seedBoard({OptimisticUpdate? optimisticUpdate}) async {
     final raw$ = await _client.mutate(
       'tasks:seedBoard',
@@ -96,6 +109,9 @@ class TasksApi {
     );
     return expectDouble(raw$, label: 'SeedBoardResult');
   }
+
+  ConvexMutationReference<NoArgs, double> get seedBoardMutation =>
+      seedBoardMutationReference;
 }
 
 typedef AdvanceTaskResult = ({String status, TasksId taskId});
@@ -354,3 +370,44 @@ ListBoardResultItem _decodeListBoardResultItem(dynamic raw) {
     title: expectString(map['title'], label: 'ListBoardResultItemTitle'),
   );
 }
+
+final ConvexMutationReference<AdvanceTaskArgs, AdvanceTaskResult>
+advanceTaskMutationReference = ConvexMutationReference(
+  name: 'tasks:advanceTask',
+  encode: (args) => _encodeAdvanceTaskArgs(args),
+  decode: (raw) => _decodeAdvanceTaskResult(raw),
+);
+
+final ConvexMutationReference<NoArgs, double> clearTasksMutationReference =
+    ConvexMutationReference(
+      name: 'tasks:clearTasks',
+      encode: (args) => const <String, dynamic>{},
+      decode: (raw) => expectDouble(raw, label: 'ClearTasksResult'),
+    );
+
+final ConvexMutationReference<CreateTaskArgs, TasksId>
+createTaskMutationReference = ConvexMutationReference(
+  name: 'tasks:createTask',
+  encode: (args) => _encodeCreateTaskArgs(args),
+  decode: (raw) => TasksId(expectString(raw, label: 'CreateTaskResult')),
+);
+
+final ConvexQueryReference<NoArgs, List<ListBoardResultItem>>
+listBoardQueryReference = ConvexQueryReference(
+  name: 'tasks:listBoard',
+  encode: (args) => const <String, dynamic>{},
+  decodeArgs: (raw) => const NoArgs(),
+  decode: (raw) => expectList(
+    raw,
+    label: 'ListBoardResult',
+  ).map((item) => _decodeListBoardResultItem(item)).toList(),
+  encodeResult: (value) =>
+      value.map((item) => _encodeListBoardResultItem(item)).toList(),
+);
+
+final ConvexMutationReference<NoArgs, double> seedBoardMutationReference =
+    ConvexMutationReference(
+      name: 'tasks:seedBoard',
+      encode: (args) => const <String, dynamic>{},
+      decode: (raw) => expectDouble(raw, label: 'SeedBoardResult'),
+    );

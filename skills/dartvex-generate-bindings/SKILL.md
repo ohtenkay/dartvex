@@ -4,7 +4,7 @@ description: Generate type-safe Dart bindings for a Convex backend with dartvex_
 license: MIT
 metadata:
   author: AndreFrelicot
-  ecosystem-version: "0.3.0"
+  ecosystem-version: "0.4.2"
 ---
 
 # Generate Type-Safe Dart Bindings
@@ -24,12 +24,12 @@ get real types.
 
 ```yaml
 dev_dependencies:
-  dartvex_codegen: ^0.3.0
+  dartvex_codegen: ^0.4.2
 ```
 
-The app consuming the generated code needs `dartvex: ^0.3.0` (generated
-mutations forward an optional `optimisticUpdate` to
-`ConvexFunctionCaller.mutate`, which 0.3.0 added).
+The app consuming the generated code needs `dartvex: ^0.4.2` (generated
+query results read `fromCache`, which 0.4.0 added; generated mutations
+forward an optional `optimisticUpdate` to `ConvexFunctionCaller.mutate`).
 
 ## Step 2 — Generate
 
@@ -114,6 +114,8 @@ sub.stream.listen((result) {
   }
 });
 // Later: sub.cancel();
+// result.fromCache is true for the cached seed a new subscription replays
+// first (it may be stale; the server's result follows).
 ```
 
 Optional arguments are `Optional<T>` (`Optional.of(v)` / omitted), so
@@ -161,7 +163,8 @@ Regenerate whenever backend functions or validators change:
   can be told apart at runtime. Members with the same runtime shape (e.g.
   `v.string()` and `v.id(...)`, or objects without a distinct literal
   discriminator) **abort generation** with an "Ambiguous union" error — add a
-  literal discriminator field.
+  literal discriminator field. A union nested in a union is flattened first
+  (`v.union(v.union(a, b), c)` = `v.union(a, b, c)`).
 - Records with string, id, or literal-union keys → `Map<String, V>`.
 - Only unknown/future validator kinds and non-scalar literals fall back to
   `dynamic`, with a warning.

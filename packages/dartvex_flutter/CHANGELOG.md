@@ -7,6 +7,52 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.2] - 2026-11-20
+
+### Changed
+
+- Documentation: "The Dartvex ecosystem" table lists
+  [`dartvex_auth2_convex`](https://pub.dev/packages/dartvex_auth2_convex),
+  the Convex Auth (`@convex-dev/auth` v2) adapter, published as 0.1.0.
+- Requires `dartvex` ^0.4.2, which includes the 0.4.1 fix: a transient
+  network outage no longer signs the user out.
+
+## [0.4.0] - 2026-11-20
+
+### Added
+
+- `FakeConvexAuthClient<T>`: a scriptable `ConvexAuthClient` for tests
+  (`onLogin`, `onLoginFromCache`, `onLogout`, `emit`, call counters), with
+  function calls and connection state served by a `FakeConvexClient`.
+- `ConvexRuntimeWatch.watch<T>(name, args, {decode, skipCached})` on
+  `ConvexRuntimeClient` (`ConvexProvider.of(context)`, `FakeConvexClient`):
+  a decoded `Stream<T>` of a live query that unsubscribes on cancel.
+- Re-exports `AuthState`, `AuthLoading`, `AuthAuthenticated`,
+  `AuthUnauthenticated`, `AuthSessionEndedError` and `ConvexAuthClient`, so
+  a `ConvexAuthBuilder` switch compiles with the `dartvex_flutter` import
+  alone.
+
+### Changed
+
+- With `ConvexClientRuntime`, the warm seed of a new subscription (a result
+  kept after an earlier subscription to the same query was cancelled) is now
+  reported with `ConvexQuerySource.cache` instead of `remote`; the server's
+  result follows as `remote`.
+
+### Fixed
+
+- `ConvexAssetCache.clear()` also removes the files of downloads that were
+  still in flight when it was called, or that started while it was running
+  (it waits for them), whenever they finish, so a file of the previous user
+  can no longer land in the cache after a sign-out purge. Await it before the next user's screens
+  load: a file they download during the purge is removed with the rest. The
+  docs of `ConvexAssetCache` and `ConvexCachedImage` now say that entries are
+  not tied to a user and how to isolate private files (clear on user change,
+  or a per-user `cacheKey`).
+- `FakeConvexSubscription.cancel()` called while the subscription delivers
+  an event (for example after `await subscription.stream.first` through
+  `functionCaller`) no longer throws "Cannot fire new event".
+
 ## [0.3.0] - 2026-11-05
 
 ### Added

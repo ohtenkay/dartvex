@@ -7,6 +7,44 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.2] - 2026-11-20
+
+### Changed
+
+- Documentation: "The Dartvex ecosystem" table lists
+  [`dartvex_auth2_convex`](https://pub.dev/packages/dartvex_auth2_convex),
+  the Convex Auth (`@convex-dev/auth` v2) adapter, published as 0.1.0.
+- Dev dependency on `dartvex` raised to ^0.4.2 (tests only).
+
+## [0.4.0] - 2026-11-20
+
+### Added
+
+- Generated `TypedQuerySuccess` and `TypedQueryError` carry `fromCache`,
+  forwarded from the core `QuerySuccess.fromCache` / `QueryError.fromCache`:
+  the cached seed a new subscription replays before the server answers. A
+  value the bindings fail to decode keeps the flag of the result it came
+  from. **Breaking (regenerated bindings):** they require `dartvex` `^0.4.0`,
+  which adds those fields.
+
+### Changed
+
+- A union nested in a union is flattened: `v.union(v.union(a, b), c)`
+  generates the same type as `v.union(a, b, c)`, with one case per leaf
+  instead of an intermediate union type. Two nested unions in the same union
+  used to be rejected as an ambiguous union, which made generation fail on
+  validators composed from shared pieces, such as the sign-in results of
+  `@convex-dev/auth` v2. **Breaking (regenerated bindings):** a union with a
+  single nested union, which already generated, loses its intermediate type.
+
+### Fixed
+
+- The generator checks that every file it reads, writes or deletes is really
+  inside the output directory once symbolic links are followed. A manifest,
+  a generated file or a parent directory that is a symbolic link leading
+  elsewhere is refused before anything is modified; the path check was
+  textual only. The output directory itself may still be a link.
+
 ## [0.3.0] - 2026-11-05
 
 ### Added

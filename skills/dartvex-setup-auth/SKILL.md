@@ -1,15 +1,15 @@
 ---
 name: dartvex-setup-auth
-description: Add authentication to a Dart/Flutter app on Convex - Better Auth email/password and magic links via dartvex_auth_better, session persistence across restarts, deployment-issued JWTs (ctx.auth.signJwt), or manual JWT auth for any OIDC provider. Use when the user wants login/signup, session restore, sign-out, Better Auth, or to authenticate the dartvex Convex client.
+description: Add authentication to a Dart/Flutter app on Convex - Better Auth email/password and magic links via dartvex_auth_better, Convex Auth v2 (@convex-dev/auth) via dartvex_auth2_convex, session persistence across restarts, deployment-issued JWTs (ctx.auth.signJwt), or manual JWT auth for any OIDC provider. Use when the user wants login/signup, session restore, sign-out, Better Auth, Convex Auth, or to authenticate the dartvex Convex client.
 license: MIT
 metadata:
   author: AndreFrelicot
-  ecosystem-version: "0.3.0"
+  ecosystem-version: "0.4.2"
 ---
 
 # Authenticate a Dartvex App
 
-Three paths:
+Four paths:
 
 - **A. Better Auth** (self-hosted, email/password, magic links) via
   `dartvex_auth_better` — full flow below.
@@ -18,6 +18,8 @@ Three paths:
 - **C. Deployment-issued JWTs** — a Convex mutation verifies your own
   credential and mints a short-lived token with `ctx.auth.signJwt`; no
   external identity provider.
+- **D. Convex Auth v2** (`@convex-dev/auth` 2.x components: username or
+  email with password, …) via `dartvex_auth2_convex`.
 
 Whatever the path, sign in, restore and sign out through one wrapper
 (`ConvexClientWithAuth`, or `setAuthWithRefresh` for B/C) so the Convex
@@ -29,8 +31,8 @@ client's auth state never diverges from the provider's.
 
 ```yaml
 dependencies:
-  dartvex: ^0.3.0
-  dartvex_auth_better: ^0.3.0
+  dartvex: ^0.4.2
+  dartvex_auth_better: ^0.4.2
 ```
 
 The example backend pins `better-auth` 1.7.17, `@convex-dev/better-auth`
@@ -100,12 +102,18 @@ final convexClient = ConvexClient(deploymentUrl);
 final provider = ConvexBetterAuthProvider(client: authClient);
 final authedClient = convexClient.withAuth(provider);
 
-provider.email = email;
-provider.password = password;
+await provider.signIn(email: email, password: password);
 final session = await authedClient.login();
 // session.sessionToken — Better Auth token (persist this one)
 // session.token        — the Convex JWT at login time (a snapshot)
 ```
+
+`provider.signIn(...)` sends the credentials once and never stores the
+password; `authedClient.login()` then authenticates the Convex client with
+the session it created, without a second request. When `signIn` fails, call
+it again with the credentials. (The older flow, setting `provider.email` /
+`provider.password` before `login()`, still works: `login()` clears the
+password once it is used, and only a retryable failure keeps it.)
 
 The wrapper refreshes the Convex JWT by itself before it expires, but
 `session.token` (and `AuthAuthenticated.userInfo.token`) keep the login-time
@@ -113,7 +121,7 @@ value. When you need the JWT currently in use — for example
 `Authorization: Bearer ...` on a Convex HTTP action — read
 `authedClient.currentAuthToken`.
 
-Do not also call `authClient.signIn(...)`: the raw `BetterAuthClient`
+Call `signIn` on the provider, not `authClient.signIn(...)`: the raw `BetterAuthClient`
 session APIs (`signIn`, `signUp`, `getSession`, `signOut`) are only for
 sessions never attached to a Convex client, and mixing them with
 `authedClient.login()` creates two server sessions.
@@ -151,33 +159,41 @@ if (stored != null) {
   try {
     await authedClient.loginFromCache();
     // Restored: fresh Convex JWT, automatic refresh active.
-  } on StateError {
-    // Session expired or revoked (Better Auth get-session) — sign in again.
-    await secureStorage.delete(key: 'session_token');
-  } on BetterAuthSessionExpiredException {
-    // The Convex token endpoint rejected the session.
+  } on AuthSessionEndedError {
+    // The session is gone (expired, revoked, rejected by the Convex token
+    // endpoint) — sign in again. The client is already signed out.
     await secureStorage.delete(key: 'session_token');
   } on BetterAuthException catch (e) {
     // e.retryable: offline, timeout, 5xx/429 — keep the token, retry later.
   }
+} else {
+  await authedClient.clearAuth(); // no session: continue signed out
 }
 ```
 
 To avoid queries running unauthenticated while the restore is in flight,
 create the client with `ConvexClientConfig(expectAuth: true)`: nothing is
-sent until the first `login`/`loginFromCache` (or `clearAuth()` when there is
-no stored session) decides the auth state.
+sent until auth is decided — by `login()`, `loginFromCache()` (also when it
+fails), or `authedClient.clearAuth()` when there is no stored session.
+`clearAuth()` signs the client out without calling the provider; use
+`logout()` to end the provider's session.
 
 ### Sign out
 
 ```dart
-await authedClient.logout();
-await secureStorage.delete(key: 'session_token');
+try {
+  await authedClient.logout();
+} finally {
+  // Also when logout() throws: the app is signed out locally either way,
+  // and a stored token would restore the session at the next start.
+  await secureStorage.delete(key: 'session_token');
+}
 ```
 
 `authedClient.logout()` revokes the provider's Better Auth session, clears
-the provider's cached session **and its email/password** (set them again
-before the next `login()`), and clears the Convex client's auth. Never sign
+the provider's cached session **and its email/password** (call
+`provider.signIn(...)` again before the next `login()`), and clears the
+Convex client's auth. Never sign
 out with `authClient.signOut(...)` for a session the wrapper uses: the
 Convex client would stay authenticated until its JWT expires.
 
@@ -241,10 +257,29 @@ Every adapter error is a `BetterAuthException` (a `ConvexException`):
 - `BetterAuthTwoFactorRequiredException` — sign-in needs a second factor;
   exposes `twoFactorMethods` (the verification endpoints are not wrapped).
 
-`loginFromCache()` reports an expired session as
-`StateError('Better Auth session expired.')`, not as an exception subclass.
+`loginFromCache()` reports a missing or expired session as a `StateError`
+(`'No cached Better Auth session.'`, `'Better Auth session expired.'`), and a
+session rejected by the Convex token endpoint as
+`BetterAuthSessionExpiredException`. All of them implement
+`AuthSessionEndedError`: catch that one type for "sign in again".
 
 ### React to auth state (Flutter)
+
+Give both providers the same underlying client: `ConvexProvider` takes the
+runtime wrapper of the raw `ConvexClient` (queries and mutations then run
+with the auth the wrapper set on it), `ConvexAuthProvider` takes the
+authenticated wrapper. `dartvex_flutter` re-exports the `AuthState` classes,
+so the `switch` below needs no `dartvex` import.
+
+```dart
+ConvexProvider(
+  client: ConvexClientRuntime(convexClient), // the raw client, authenticated
+  child: ConvexAuthProvider<BetterAuthSession>(
+    client: authedClient,                    // convexClient.withAuth(provider)
+    child: const App(),
+  ),
+)
+```
 
 ```dart
 ConvexAuthProvider<BetterAuthSession>(
@@ -293,7 +328,12 @@ When the session no longer exists, throw an error implementing
 `AuthSessionEndedError` (for example
 `class SessionGone extends StateError implements AuthSessionEndedError`):
 a failed re-login or restore then signs out instead of keeping the previous
-session as authenticated. Any other error is treated as transient. Each
+session as authenticated. For a network outage, throw
+`ConvexException(..., retryable: true)` (or let a `TimeoutException`, an
+`http` `ClientException` or a `dart:io` `SocketException` through): with
+`dartvex` 0.4.1 or later the session is kept and the refresh retried until
+the network is back. Any other error is retried briefly when the server has
+rejected the token, then signs out. Each
 `authedClient.login()`/`loginFromCache()` is a new user intent that
 supersedes the pending ones; the wrapper's background refresh calls run with
 `Zone.current[#dartvex.authTokenRefresh] == true`, so a provider that keeps
@@ -355,6 +395,79 @@ await client.setAuthWithRefresh(
 Tokens cannot be revoked individually — keep lifetimes short and make
 `issueToken` refuse revoked credentials.
 
+## D. Convex Auth v2 (`@convex-dev/auth`)
+
+```yaml
+dependencies:
+  dartvex: ^0.4.2
+  dartvex_auth2_convex: ^0.1.1
+```
+
+`dartvex_auth2_convex` targets the **v2** protocol of `@convex-dev/auth`
+(components, `refreshSession`, rotating refresh tokens); it does not speak
+v1. Backend setup (components, `setupConvexAuth`, sign-in methods) → the
+Convex Auth docs; the client needs these two things from it:
+
+```typescript
+// convex/auth.config.ts
+import { convexAuthProvider } from "@convex-dev/auth/server";
+export default { providers: [convexAuthProvider()] };
+
+// convex/auth.ts — the adapter calls these as `auth:<name>`
+const auth = setupConvexAuth({ component: components.auth });
+export const { signOut, refreshSession, isAuthenticated } = auth;
+export const { signUpWithUsernamePassword, signInWithUsernamePassword } =
+  setupUsernamePassword(auth, { /* ... */ }).attachUserCallbacks({ /* ... */ });
+```
+
+```dart
+import 'package:dartvex_auth2_convex/dartvex_auth2_convex.dart';
+
+final provider = ConvexAuthSessionProvider(
+  client: ConvexAuthHttpClient(deploymentUrl: deploymentUrl), // sync URL
+  initialSession: await loadSession(), // null on first start
+  onSessionChanged: saveSession,       // every rotation, and null at the end
+);
+final authedClient = convexClient.withAuth<ConvexAuthSession>(provider);
+
+// Restore at startup (when a session was stored):
+await authedClient.loginFromCache();
+
+// Sign in (or ConvexAuthSignIn.usernamePasswordSignUp, .emailPassword, ...):
+provider.signIn = ConvexAuthSignIn.usernamePassword(
+  username: username,
+  password: password,
+);
+try {
+  await authedClient.login();
+} on ConvexAuthSignInException catch (e) {
+  // e.code: INVALID_CREDENTIALS, USERNAME_TAKEN, RATE_LIMITED (e.retryAfter)...
+}
+
+await authedClient.logout(); // revokes the session, saves null
+```
+
+- **Persist every rotation.** The access token lives one minute and each
+  refresh replaces the refresh token. Write `session.toJson()` to secure
+  storage in `onSessionChanged` (it may be async; saves run in order) and
+  delete it on `null`. A stored token two rotations old ends the session.
+  `logout()` throws the callback's error when the stored session could not
+  be removed (a restart would restore it): call `logout()` again to retry.
+- **Functions elsewhere than `convex/auth.ts`?** Pass their paths:
+  `refreshSessionFunction`, `signOutFunction`, and `function:` on each
+  `ConvexAuthSignIn`.
+- **The token names a session, not a user.** `identity.subject` and
+  `tokenIdentifier` change at every sign-in: key user data on
+  `getAuthUserId(ctx)`, not on `tokenIdentifier`.
+- `ConvexAuthSessionEndedException` implements `AuthSessionEndedError`
+  (sign in again); any other `ConvexAuthException` keeps the session, and
+  `retryable` tells whether to try again.
+- A session obtained elsewhere (OAuth deep link, typed bindings):
+  `provider.adoptSession(session)` then `authedClient.login()`.
+
+Working example: `example/flutter_app` (Convex Auth mode) and
+`example/convex-backend/convex/convexAuth.ts`.
+
 ## Common mistakes
 
 - Signing out with `authClient.signOut(...)` instead of
@@ -368,6 +481,8 @@ Tokens cannot be revoked individually — keep lifetimes short and make
 - Using `session.token` for HTTP actions after a refresh — read
   `authedClient.currentAuthToken`.
 - Hardcoding the deployment/auth URL — inject at run time.
-- Treating a transient failure as "signed out" — only `StateError` /
-  `BetterAuthSessionExpiredException` mean the session is gone (both
-  implement `AuthSessionEndedError`); keep the token on `retryable` errors.
+- Treating a transient failure as "signed out" — only an
+  `AuthSessionEndedError` means the session is gone; keep the token on
+  `retryable` errors.
+- Leaving an `expectAuth: true` client paused when there is no stored
+  session — call `authedClient.clearAuth()`.

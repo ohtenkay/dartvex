@@ -3,6 +3,7 @@
 
 import '../runtime.dart';
 import '../schema.dart';
+
 import 'package:dartvex/dartvex.dart';
 
 class DemoApi {
@@ -47,6 +48,9 @@ class DemoApi {
     );
   }
 
+  ConvexQueryReference<RequireAuthEchoArgs, RequireAuthEchoResult>
+  get requireAuthEchoQuery => requireAuthEchoQueryReference;
+
   Future<WhoAmIResult?> whoAmI() async {
     final raw$ = await _client.query('demo:whoAmI', const <String, dynamic>{});
     return raw$ == null ? null : _decodeWhoAmIResult(raw$);
@@ -68,6 +72,9 @@ class DemoApi {
       ),
     );
   }
+
+  ConvexQueryReference<NoArgs, WhoAmIResult?> get whoAmIQuery =>
+      whoAmIQueryReference;
 }
 
 typedef PingActionResult = ({
@@ -266,3 +273,24 @@ WhoAmIResult _decodeWhoAmIResult(dynamic raw) {
     ),
   );
 }
+
+final ConvexQueryReference<RequireAuthEchoArgs, RequireAuthEchoResult>
+requireAuthEchoQueryReference = ConvexQueryReference(
+  name: 'demo:requireAuthEcho',
+  encode: (args) => _encodeRequireAuthEchoArgs(args),
+  decodeArgs: (raw) => _decodeRequireAuthEchoArgs(raw),
+  decode: (raw) => _decodeRequireAuthEchoResult(raw),
+  encodeResult: (value) => _encodeRequireAuthEchoResult(value),
+);
+
+final ConvexQueryReference<NoArgs, WhoAmIResult?> whoAmIQueryReference =
+    ConvexQueryReference(
+      name: 'demo:whoAmI',
+      encode: (args) => const <String, dynamic>{},
+      decodeArgs: (raw) => const NoArgs(),
+      decode: (raw) => raw == null ? null : _decodeWhoAmIResult(raw),
+      encodeResult: (value) => switch (value) {
+        null => null,
+        final v$ => _encodeWhoAmIResult(v$),
+      },
+    );
