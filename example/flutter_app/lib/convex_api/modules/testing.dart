@@ -3,7 +3,9 @@
 
 import '../runtime.dart';
 import '../schema.dart';
+
 import 'dart:typed_data';
+
 import 'package:dartvex/dartvex.dart';
 
 class TestingApi {
@@ -47,6 +49,9 @@ class TestingApi {
       ),
     );
   }
+
+  ConvexQueryReference<NoArgs, SpecialValuesSnapshotResult>
+  get specialValuesSnapshotQuery => specialValuesSnapshotQueryReference;
 }
 
 typedef EchoValuesResult = ({
@@ -200,3 +205,12 @@ SpecialValuesSnapshotResult _decodeSpecialValuesSnapshotResult(dynamic raw) {
     zero: expectBigInt(map['zero'], label: 'SpecialValuesSnapshotResultZero'),
   );
 }
+
+final ConvexQueryReference<NoArgs, SpecialValuesSnapshotResult>
+specialValuesSnapshotQueryReference = ConvexQueryReference(
+  name: 'testing:specialValuesSnapshot',
+  encode: (args) => const <String, dynamic>{},
+  decodeArgs: (raw) => const NoArgs(),
+  decode: (raw) => _decodeSpecialValuesSnapshotResult(raw),
+  encodeResult: (value) => _encodeSpecialValuesSnapshotResult(value),
+);

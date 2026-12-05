@@ -23,6 +23,7 @@ Pure Dart client for [Convex](https://convex.dev) with WebSocket sync, type-safe
 | [`dartvex_codegen`](https://pub.dev/packages/dartvex_codegen) | CLI code generator — type-safe Dart bindings from function validators |
 | [`dartvex_local`](https://pub.dev/packages/dartvex_local) | Offline support — SQLite cache, mutation queue |
 | [`dartvex_auth_better`](https://pub.dev/packages/dartvex_auth_better) | Better Auth adapter |
+| [`dartvex_auth2_convex`](https://pub.dev/packages/dartvex_auth2_convex) | Convex Auth (`@convex-dev/auth` v2) adapter |
 
 > **Building a Flutter app?** Start with [`dartvex_flutter`](https://pub.dev/packages/dartvex_flutter) — it pulls in `dartvex` automatically.
 
@@ -48,7 +49,7 @@ Source and full docs: [github.com/AndreFrelicot/dartvex](https://github.com/Andr
   auth-refreshing signal for "authenticating…" indicators
 - Native and browser WebSocket adapters (conditional import)
 - Structured opt-in logging for transport, auth, and storage diagnostics
-- Tracks the official Convex JavaScript client **1.49.0** (see
+- Tracks the official Convex JavaScript client **1.51.0** (see
   [Compatibility](#compatibility))
 
 ## Platform Support
@@ -72,15 +73,15 @@ always takes precedence.
 
 ```yaml
 dependencies:
-  dartvex: ^0.3.0
+  dartvex: ^0.4.2
 ```
 
 Requires Dart `^3.6.0`.
 
 ## Compatibility
 
-Dartvex 0.3.0 implements the sync protocol, auth flow, and value encoding of
-the official Convex JavaScript client **1.49.0** (`convex` on npm). Behavior
+Dartvex 0.4.2 implements the sync protocol, auth flow, and value encoding of
+the official Convex JavaScript client **1.51.0** (`convex` on npm). Behavior
 described in these docs and the CHANGELOG as matching "the official client"
 refers to that release. The version is exported as `convexSyncApiVersion`
 and sent as the default `ConvexClientConfig.apiVersion` (the
@@ -113,9 +114,29 @@ await client.mutate('messages:send', {'body': 'Hello'});
 
 Use the deployment's `https://<name>.convex.cloud` URL; the `.convex.site`
 host serves HTTP actions only and is rejected. One-shot `query()` /
-`queryOnce()` always wait for a fresh server result (live `subscribe()`
-calls may start from the client's recent cache). While offline they wait for
-the reconnect unless `ConvexClientConfig.queryTimeout` bounds the wait.
+`queryOnce()` always wait for a fresh server result. A live `subscribe()`
+may start from the result kept after an earlier subscription to the same
+query was cancelled; that seed has `fromCache: true` and can be stale until
+the server answers. While offline one-shot reads wait for the reconnect
+unless `ConvexClientConfig.queryTimeout` bounds the wait.
+
+Outside widgets, `watch` gives a decoded `Stream<T>` that unsubscribes when
+its listener cancels:
+
+```dart
+final messages = client.watch(
+  'messages:list',
+  {'channel': 'general'},
+  decode: (value) => (value as List).cast<Map<String, dynamic>>(),
+);
+// Never the cached seed. An optimistic value, or the value of another live
+// subscription to the same query, can still come first; use client.query()
+// for a result the server sent after the call.
+final latest = await client
+    .watch<List<dynamic>>('messages:list', {'channel': 'general'},
+        skipCached: true)
+    .first;
+```
 
 ## Auth
 
@@ -453,6 +474,31 @@ client.authRefreshing.listen((isRefreshing) {
   else hideAuthenticatingBanner();
 });
 ```
+
+### Network outages
+
+A token fetch that fails with a **transient** error keeps the session: a
+`ConvexException` with `retryable: true` (what the Dartvex auth providers throw
+for network errors, timeouts and HTTP 5xx/429), a `TimeoutException`, an `http`
+`ClientException`, or on native platforms a `dart:io` `SocketException`,
+`HttpException` or `HandshakeException`. A token fetcher built on another HTTP
+stack should wrap its network errors in `ConvexException(..., retryable: true)`.
+The fetch is retried with a growing delay (1 s, 2 s, 5 s, 10 s, then every
+30 s), and at once when the network comes back
+(`ConvexClientConfig.connectivitySignal`) or on `reconnectNow()`:
+
+- **Background refresh** (before the token expires): the current token stays
+  in use and `isAuthRefreshing` stays `false`.
+- **Recovery after the server rejected the token** (it expired meanwhile): the
+  socket stays stopped and `isAuthRefreshing` is `true` until a new token is
+  accepted. No query or mutation reaches the server meanwhile, public ones
+  included: they resume once the token is back. The client stays
+  authenticated, so do not take `isAuthRefreshing` as "signed out".
+
+An `AuthSessionEndedError` signs the user out at once. Any other error keeps
+the current token without retrying during a background refresh, and signs the
+user out after two short retries (500 ms, 2 s) during a recovery. A
+`FatalError` from the server stops the refresh for good.
 
 Flutter apps can use `ConvexAuthRefreshingBuilder` and
 `ConvexConnectionStatusBuilder` from

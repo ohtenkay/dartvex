@@ -1,9 +1,7 @@
 import 'dart:async';
 
 import 'package:dartvex_flutter/dartvex_flutter.dart';
-// Keep the declared Flutter SDK floor, which predates material_ui.
-// ignore: deprecated_member_use
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:dartvex/dartvex.dart' as convex;
 
@@ -383,6 +381,9 @@ class FakeDemoAuthClient implements convex.ConvexAuthClient<DemoUserSession> {
 
   @override
   Future<void> logout() async {}
+
+  @override
+  Future<void> clearAuth() async {}
 
   @override
   Future<dynamic> mutate(

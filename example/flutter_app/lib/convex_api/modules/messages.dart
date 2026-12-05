@@ -3,6 +3,7 @@
 
 import '../runtime.dart';
 import '../schema.dart';
+
 import 'package:dartvex/dartvex.dart';
 
 class MessagesApi {
@@ -19,6 +20,9 @@ class MessagesApi {
     return expectDouble(raw$, label: 'ClearPrivateResult');
   }
 
+  ConvexMutationReference<NoArgs, double> get clearPrivateMutation =>
+      clearPrivateMutationReference;
+
   Future<double> clearPublicMessages({
     OptimisticUpdate? optimisticUpdate,
   }) async {
@@ -29,6 +33,9 @@ class MessagesApi {
     );
     return expectDouble(raw$, label: 'ClearPublicMessagesResult');
   }
+
+  ConvexMutationReference<NoArgs, double> get clearPublicMessagesMutation =>
+      clearPublicMessagesMutationReference;
 
   Future<double> countPublic() async {
     final raw$ = await _client.query(
@@ -55,6 +62,9 @@ class MessagesApi {
     );
   }
 
+  ConvexQueryReference<NoArgs, double> get countPublicQuery =>
+      countPublicQueryReference;
+
   Future<Null> failingSend({
     required String author,
     required String text,
@@ -67,6 +77,9 @@ class MessagesApi {
     );
     return null;
   }
+
+  ConvexMutationReference<FailingSendArgs, void> get failingSendMutation =>
+      failingSendMutationReference;
 
   Future<List<ListPrivateResultItem>> listPrivate() async {
     final raw$ = await _client.query(
@@ -99,6 +112,9 @@ class MessagesApi {
     );
   }
 
+  ConvexQueryReference<NoArgs, List<ListPrivateResultItem>>
+  get listPrivateQuery => listPrivateQueryReference;
+
   Future<List<ListPublicResultItem>> listPublic() async {
     final raw$ = await _client.query(
       'messages:listPublic',
@@ -130,6 +146,9 @@ class MessagesApi {
     );
   }
 
+  ConvexQueryReference<NoArgs, List<ListPublicResultItem>>
+  get listPublicQuery => listPublicQueryReference;
+
   TypedConvexPaginatedQuery<PaginatePublicPageItem> paginatePublic({
     int pageSize = 20,
   }) {
@@ -143,6 +162,9 @@ class MessagesApi {
     );
   }
 
+  ConvexPaginatedQueryReference<NoArgs, PaginatePublicPageItem>
+  get paginatePublicPaginatedQuery => paginatePublicPaginatedQueryReference;
+
   Future<double> seedPublic({OptimisticUpdate? optimisticUpdate}) async {
     final raw$ = await _client.mutate(
       'messages:seedPublic',
@@ -151,6 +173,9 @@ class MessagesApi {
     );
     return expectDouble(raw$, label: 'SeedPublicResult');
   }
+
+  ConvexMutationReference<NoArgs, double> get seedPublicMutation =>
+      seedPublicMutationReference;
 
   Future<PrivateMessagesId> sendPrivate({
     Optional<String> author = const Optional.absent(),
@@ -165,6 +190,9 @@ class MessagesApi {
     return PrivateMessagesId(expectString(raw$, label: 'SendPrivateResult'));
   }
 
+  ConvexMutationReference<SendPrivateArgs, PrivateMessagesId>
+  get sendPrivateMutation => sendPrivateMutationReference;
+
   Future<PublicMessagesId> sendPublic({
     required String author,
     required String text,
@@ -177,6 +205,9 @@ class MessagesApi {
     );
     return PublicMessagesId(expectString(raw$, label: 'SendPublicResult'));
   }
+
+  ConvexMutationReference<SendPublicArgs, PublicMessagesId>
+  get sendPublicMutation => sendPublicMutationReference;
 }
 
 typedef FailingSendArgs = ({String author, String text});
@@ -426,3 +457,89 @@ SendPublicArgs _decodeSendPublicArgs(dynamic raw) {
     text: expectString(map['text'], label: 'SendPublicArgsText'),
   );
 }
+
+final ConvexMutationReference<NoArgs, double> clearPrivateMutationReference =
+    ConvexMutationReference(
+      name: 'messages:clearPrivate',
+      encode: (args) => const <String, dynamic>{},
+      decode: (raw) => expectDouble(raw, label: 'ClearPrivateResult'),
+    );
+
+final ConvexMutationReference<NoArgs, double>
+clearPublicMessagesMutationReference = ConvexMutationReference(
+  name: 'messages:clearPublicMessages',
+  encode: (args) => const <String, dynamic>{},
+  decode: (raw) => expectDouble(raw, label: 'ClearPublicMessagesResult'),
+);
+
+final ConvexQueryReference<NoArgs, double> countPublicQueryReference =
+    ConvexQueryReference(
+      name: 'messages:countPublic',
+      encode: (args) => const <String, dynamic>{},
+      decodeArgs: (raw) => const NoArgs(),
+      decode: (raw) => expectDouble(raw, label: 'CountPublicResult'),
+      encodeResult: (value) => value,
+    );
+
+final ConvexMutationReference<FailingSendArgs, void>
+failingSendMutationReference = ConvexMutationReference(
+  name: 'messages:failingSend',
+  encode: (args) => _encodeFailingSendArgs(args),
+  decode: (raw) => null,
+);
+
+final ConvexQueryReference<NoArgs, List<ListPrivateResultItem>>
+listPrivateQueryReference = ConvexQueryReference(
+  name: 'messages:listPrivate',
+  encode: (args) => const <String, dynamic>{},
+  decodeArgs: (raw) => const NoArgs(),
+  decode: (raw) => expectList(
+    raw,
+    label: 'ListPrivateResult',
+  ).map((item) => _decodeListPrivateResultItem(item)).toList(),
+  encodeResult: (value) =>
+      value.map((item) => _encodeListPrivateResultItem(item)).toList(),
+);
+
+final ConvexQueryReference<NoArgs, List<ListPublicResultItem>>
+listPublicQueryReference = ConvexQueryReference(
+  name: 'messages:listPublic',
+  encode: (args) => const <String, dynamic>{},
+  decodeArgs: (raw) => const NoArgs(),
+  decode: (raw) => expectList(
+    raw,
+    label: 'ListPublicResult',
+  ).map((item) => _decodeListPublicResultItem(item)).toList(),
+  encodeResult: (value) =>
+      value.map((item) => _encodeListPublicResultItem(item)).toList(),
+);
+
+final ConvexPaginatedQueryReference<NoArgs, PaginatePublicPageItem>
+paginatePublicPaginatedQueryReference = ConvexPaginatedQueryReference(
+  name: 'messages:paginatePublic',
+  encode: (args) => const <String, dynamic>{},
+  decodeItem: (raw) => _decodePaginatePublicPageItem(raw),
+);
+
+final ConvexMutationReference<NoArgs, double> seedPublicMutationReference =
+    ConvexMutationReference(
+      name: 'messages:seedPublic',
+      encode: (args) => const <String, dynamic>{},
+      decode: (raw) => expectDouble(raw, label: 'SeedPublicResult'),
+    );
+
+final ConvexMutationReference<SendPrivateArgs, PrivateMessagesId>
+sendPrivateMutationReference = ConvexMutationReference(
+  name: 'messages:sendPrivate',
+  encode: (args) => _encodeSendPrivateArgs(args),
+  decode: (raw) =>
+      PrivateMessagesId(expectString(raw, label: 'SendPrivateResult')),
+);
+
+final ConvexMutationReference<SendPublicArgs, PublicMessagesId>
+sendPublicMutationReference = ConvexMutationReference(
+  name: 'messages:sendPublic',
+  encode: (args) => _encodeSendPublicArgs(args),
+  decode: (raw) =>
+      PublicMessagesId(expectString(raw, label: 'SendPublicResult')),
+);

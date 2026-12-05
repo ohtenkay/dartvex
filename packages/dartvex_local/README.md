@@ -23,6 +23,7 @@ Offline-capable extension for [dartvex](https://pub.dev/packages/dartvex) — th
 | [`dartvex_codegen`](https://pub.dev/packages/dartvex_codegen) | CLI code generator — type-safe Dart bindings from function validators |
 | **[`dartvex_local`](https://pub.dev/packages/dartvex_local)** | Offline support — SQLite cache, mutation queue |
 | [`dartvex_auth_better`](https://pub.dev/packages/dartvex_auth_better) | Better Auth adapter |
+| [`dartvex_auth2_convex`](https://pub.dev/packages/dartvex_auth2_convex) | Convex Auth (`@convex-dev/auth` v2) adapter |
 
 Source and full docs: [github.com/AndreFrelicot/dartvex](https://github.com/AndreFrelicot/dartvex)
 
@@ -86,8 +87,8 @@ Source and full docs: [github.com/AndreFrelicot/dartvex](https://github.com/Andr
 
 ```yaml
 dependencies:
-  dartvex: ^0.3.0
-  dartvex_local: ^0.3.0
+  dartvex: ^0.4.2
+  dartvex_local: ^0.4.2
 ```
 
 ## Quick Start

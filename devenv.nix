@@ -5,7 +5,7 @@
     enable = true;
     flutter.enable = true;
     platforms.version = [ "35" "36" ];
-    buildTools.version = [ "35.0.0" ];
+    buildTools.version = [ "35.0.0" "36.0.0" ];
     cmdLineTools.version = "22.0";
     ndk.version = [ "28.2.13676358" ];
     emulator.enable = false;

@@ -22,6 +22,7 @@ The release helper uses one git tag per package:
 - `dartvex_codegen-v0.3.0`
 - `dartvex_local-v0.3.0`
 - `dartvex_auth_better-v0.3.0`
+- `dartvex_auth2_convex-v0.1.0`
 
 If older releases were published before tags existed, use `--since-ref=<git-ref>`
 for that release, then start tagging packages after the next publication.
@@ -124,7 +125,8 @@ Typical order:
 2. `dartvex_codegen`
 3. `dartvex_local`
 4. `dartvex_auth_better`
-5. `dartvex_flutter`
+5. `dartvex_auth2_convex`
+6. `dartvex_flutter`
 
 The helper will compute the exact order for the selected release set.
 
@@ -133,7 +135,7 @@ Before committing, verify package docs:
 - each package README starts with the Dartvex logo from
   `https://raw.githubusercontent.com/AndreFrelicot/dartvex/main/assets/dartvex-logo-512.png`
 - each package README includes the "The Dartvex ecosystem" table linking the
-  five public packages
+  six public packages
 - examples use current public APIs (`mutate`, `ConvexQuery`,
   `ConvexLocalClient.open`, and `dartvex_codegen generate --spec-file`)
 
@@ -251,6 +253,25 @@ Recommended cross-machine flow:
 
 If a publish fails midway, tag only the packages that were actually published,
 fix the issue, then repeat planning from the remaining package tags.
+
+## First Publication of a New Package
+
+pub.dev freezes each version's README, and a first upload belongs to the
+uploader's personal account, not to the verified publisher. For a package
+that has never been on pub.dev:
+
+1. **Before publishing anything**, add its row to "The Dartvex ecosystem"
+   table of every other package README, update the root README, and drop
+   any "not on pub.dev yet" mention (README, skills). The READMEs of the
+   packages published in the same release then list it; the others list it
+   at their next publication.
+2. After the first `dart pub publish`, transfer it to the verified
+   publisher: pub.dev → the package's **Admin** tab → **Transfer to
+   publisher** → `andrefrelicot.dev`. Check with
+   `curl -s https://pub.dev/api/packages/<package>/publisher`.
+3. The publisher's package list and the search are built from the search
+   index: a new package can take a while to appear there.
+
 
 ## Practical Rule of Thumb
 

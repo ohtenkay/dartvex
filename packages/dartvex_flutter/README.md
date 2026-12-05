@@ -30,6 +30,7 @@ release adds members to it (0.2.0 did; see the CHANGELOG).
 | [`dartvex_codegen`](https://pub.dev/packages/dartvex_codegen) | CLI code generator — type-safe Dart bindings from function validators |
 | [`dartvex_local`](https://pub.dev/packages/dartvex_local) | Offline support — SQLite cache, mutation queue |
 | [`dartvex_auth_better`](https://pub.dev/packages/dartvex_auth_better) | Better Auth adapter |
+| [`dartvex_auth2_convex`](https://pub.dev/packages/dartvex_auth2_convex) | Convex Auth (`@convex-dev/auth` v2) adapter |
 
 Source and full docs: [github.com/AndreFrelicot/dartvex](https://github.com/AndreFrelicot/dartvex)
 
@@ -47,6 +48,8 @@ Source and full docs: [github.com/AndreFrelicot/dartvex](https://github.com/Andr
 - `ConvexAuthRefreshingBuilder` — auth-refreshing indicator
 - `ConvexOfflineImage` / `ConvexAssetCache` — native offline binary asset caching
 - `FakeConvexClient` — test helper for unit and widget tests
+- `FakeConvexAuthClient` — test helper for auth flows
+- `watch` — decoded `Stream<T>` of a live query, for code outside widgets
 - App lifecycle reconnect when a Flutter app resumes while disconnected
 - NSURLSession network transports on iOS and macOS, installed automatically
 - Runtime-interface based — works with `ConvexClientRuntime` or any custom
@@ -69,8 +72,8 @@ render their `errorBuilder` / `errorWidget` with an `UnsupportedError`, and
 
 ```yaml
 dependencies:
-  dartvex: ^0.3.0
-  dartvex_flutter: ^0.3.0
+  dartvex: ^0.4.2
+  dartvex_flutter: ^0.4.2
 ```
 
 Requires Dart `^3.10.0` and Flutter `>=3.38.1`. On Apple platforms the
@@ -246,7 +249,11 @@ On failure, `errorBuilder` receives the error and a `retry` callback; without
 `cacheKey` share one store (`ConvexAssetCache.shared` uses the default key).
 Cached files are keyed by the bare `storageId`, not by deployment: an app that
 shows files from several deployments should pass each one its own cache, e.g.
-`cache: ConvexAssetCache(cacheKey: 'deploymentA')`. A forced refresh
+`cache: ConvexAssetCache(cacheKey: 'deploymentA')`. They are not tied to a
+user either, and a cached file is shown without asking the server again: for
+private files, call `ConvexAssetCache.shared.clear()` when the signed-in user
+changes (it also removes downloads still in flight), or pass a per-user
+cache. A forced refresh
 (`prefetch(..., force: true)`, or a mounted `ConvexCachedImage` whose client
 or URL resolver changed) replaces the cached file only once the new download
 has fully arrived. Errors never include the signed URL beyond its origin.
@@ -307,6 +314,22 @@ expect(client.mutationCalls, isEmpty);
 `actionCalls`; optimistic updates are recorded but not applied. The
 `FakeConvexClient` dartdoc lists the other differences from the real
 client.
+
+`FakeConvexAuthClient<T>` replaces `ConvexClientWithAuth<T>` in auth tests:
+
+```dart
+final auth = FakeConvexAuthClient<Session>(client: client)
+  ..onLoginFromCache = () => session; // return a user or throw
+
+await tester.pumpWidget(
+  ConvexProvider(
+    client: client,
+    child: ConvexAuthProvider<Session>(client: auth, child: MyApp()),
+  ),
+);
+await auth.loginFromCache(); // AuthLoading, then AuthAuthenticated
+await tester.pump();
+```
 
 ## Optimistic Mutations
 
@@ -393,6 +416,7 @@ ConvexAuthRefreshingBuilder(
 | `ConvexCachedImage` | Native disk-cached image from Convex storage |
 | `ConvexOfflineImage` | Native offline-capable image with caching |
 | `FakeConvexClient` | Test double for widget tests |
+| `FakeConvexAuthClient` | Test double for `ConvexClientWithAuth` |
 
 ## Full Documentation
 

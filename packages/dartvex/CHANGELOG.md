@@ -7,6 +7,92 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.2] - 2026-11-20
+
+### Changed
+
+- Documentation: "The Dartvex ecosystem" table lists
+  [`dartvex_auth2_convex`](https://pub.dev/packages/dartvex_auth2_convex),
+  the Convex Auth (`@convex-dev/auth` v2) adapter, published as 0.1.0.
+
+## [0.4.1] - 2026-11-20
+
+### Fixed
+
+- A transient network outage no longer signs the user out. When a token
+  fetch fails with a transient error (a `ConvexException` with
+  `retryable: true`, a `TimeoutException` or an `http` `ClientException`),
+  the client keeps the session and retries with a growing delay (1 s, 2 s,
+  5 s, 10 s, then every 30 s) instead of giving up:
+  - the scheduled refresh, and the refetch after a cached token is
+    confirmed, were not retried at all: the token expired silently;
+  - after the server rejected an expired token, the reauth gave up after its
+    two short retries (2.5 s) and signed the user out, although the session
+    was still valid and the auth provider still held it.
+
+  The client stays authenticated. During a background refresh the current
+  token stays in use; during a reauth the socket stays stopped (no query or
+  mutation reaches the server, public ones included) and `isAuthRefreshing`
+  is `true` until a new token is accepted. The fetch is retried at once when
+  `ConvexClientConfig.connectivitySignal` reports the network back and on
+  `reconnectNow()` (which `dartvex_flutter` calls when the app resumes),
+  including when the signal arrives while an attempt is still in flight. On
+  native platforms, `dart:io` `SocketException`, `HttpException` and
+  `HandshakeException` count as transient too; a fetcher built on another
+  HTTP stack should wrap its network errors in
+  `ConvexException(..., retryable: true)`. An `AuthSessionEndedError` or a
+  fetch returning no token still signs out; any other error still keeps the
+  token without retrying during a background refresh, and signs out after
+  the two short retries during a reauth.
+- A `FatalError` from the server now stops the auth refresh flow: the
+  scheduled refresh (and its retries) no longer call the auth provider once
+  the connection is terminated for good. This departs from the official client, which gives
+  up after the short retries: Convex Auth access tokens live one minute, so
+  short outages on mobile would otherwise sign users out often. Found while
+  validating `dartvex_auth2_convex` on a device.
+
+## [0.4.0] - 2026-11-20
+
+### Added
+
+- `QuerySuccess.fromCache` and `QueryError.fromCache`: `true` on the warm
+  seed a new subscription receives first, the result kept after an earlier
+  subscription to the same query was cancelled. It can be stale until the
+  server answers. Before, nothing told it apart from a server result.
+- `ConvexWatch.watch<T>(name, args, {decode, skipCached})` on every
+  `ConvexFunctionCaller` (`ConvexClient`, `ConvexClientWithAuth`): a decoded
+  `Stream<T>` of a live query that subscribes on listen and unsubscribes on
+  cancel, so `first`/`take`/`await for` release the subscription. Query
+  errors are `ConvexException` stream errors, loading results are skipped,
+  and `skipCached: true` drops the warm seed.
+- `ConvexAuthClient.clearAuth()` / `ConvexClientWithAuth.clearAuth()`:
+  continue signed out without calling the provider. It releases the hold of
+  a client created with `expectAuth: true` when there is no session to
+  restore, without keeping a second reference to the raw `ConvexClient`.
+  **Breaking for implementors:** classes that `implement ConvexAuthClient`
+  must add `Future<void> clearAuth()`.
+
+### Changed
+
+- Compatibility target: Dartvex now tracks the official Convex JavaScript
+  client **1.51.0** (was 1.49.0). The tracked sync protocol, auth and value
+  encoding sources are unchanged between the two releases, so only the
+  exported `convexSyncApiVersion` constant moves (`'1.51.0'`), and with it
+  the default `ConvexClientConfig.apiVersion` sent in the WebSocket URL.
+
+### Fixed
+
+- A background token refresh that fails with an `AuthSessionEndedError` (the
+  provider reports the session as revoked or expired) now signs the client
+  out at once: the transport auth is cleared and `ConvexClientWithAuth` emits
+  `AuthUnauthenticated`. Before, the error was only logged and the client
+  kept showing the user as signed in until the server rejected the current
+  token. Any other refresh error is still treated as transient and keeps the
+  session. A reauth after a server rejection no longer retries such an
+  error. A refresh that fails after a newer token fetch started is ignored,
+  like a refresh that succeeds late: it cannot end a session that fetch
+  renewed.
+
 ## [0.3.0] - 2026-11-05
 
 ### Added

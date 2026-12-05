@@ -3,6 +3,7 @@
 
 import '../runtime.dart';
 import '../schema.dart';
+
 import 'package:dartvex/dartvex.dart';
 
 class FilesApi {
@@ -23,6 +24,9 @@ class FilesApi {
     return ImagesId(expectString(raw$, label: 'AddResult'));
   }
 
+  ConvexMutationReference<AddArgs, ImagesId> get addMutation =>
+      addMutationReference;
+
   Future<double> clear({OptimisticUpdate? optimisticUpdate}) async {
     final raw$ = await _client.mutate(
       'files:clear',
@@ -32,6 +36,9 @@ class FilesApi {
     return expectDouble(raw$, label: 'ClearResult');
   }
 
+  ConvexMutationReference<NoArgs, double> get clearMutation =>
+      clearMutationReference;
+
   Future<String> generateUploadUrl({OptimisticUpdate? optimisticUpdate}) async {
     final raw$ = await _client.mutate(
       'files:generateUploadUrl',
@@ -40,6 +47,9 @@ class FilesApi {
     );
     return expectString(raw$, label: 'GenerateUploadUrlResult');
   }
+
+  ConvexMutationReference<NoArgs, String> get generateUploadUrlMutation =>
+      generateUploadUrlMutationReference;
 
   Future<String?> getUrl({required StorageId storageId}) async {
     final raw$ = await _client.query(
@@ -69,6 +79,9 @@ class FilesApi {
     );
   }
 
+  ConvexQueryReference<GetUrlArgs, String?> get getUrlQuery =>
+      getUrlQueryReference;
+
   Future<List<ListResultItem>> list() async {
     final raw$ = await _client.query('files:list', const <String, dynamic>{});
     return expectList(
@@ -96,6 +109,9 @@ class FilesApi {
       ),
     );
   }
+
+  ConvexQueryReference<NoArgs, List<ListResultItem>> get listQuery =>
+      listQueryReference;
 }
 
 typedef AddArgs = ({String caption, StorageId storageId});
@@ -194,3 +210,47 @@ ListResultItem _decodeListResultItem(dynamic raw) {
     ),
   );
 }
+
+final ConvexMutationReference<AddArgs, ImagesId> addMutationReference =
+    ConvexMutationReference(
+      name: 'files:add',
+      encode: (args) => _encodeAddArgs(args),
+      decode: (raw) => ImagesId(expectString(raw, label: 'AddResult')),
+    );
+
+final ConvexMutationReference<NoArgs, double> clearMutationReference =
+    ConvexMutationReference(
+      name: 'files:clear',
+      encode: (args) => const <String, dynamic>{},
+      decode: (raw) => expectDouble(raw, label: 'ClearResult'),
+    );
+
+final ConvexMutationReference<NoArgs, String>
+generateUploadUrlMutationReference = ConvexMutationReference(
+  name: 'files:generateUploadUrl',
+  encode: (args) => const <String, dynamic>{},
+  decode: (raw) => expectString(raw, label: 'GenerateUploadUrlResult'),
+);
+
+final ConvexQueryReference<GetUrlArgs, String?> getUrlQueryReference =
+    ConvexQueryReference(
+      name: 'files:getUrl',
+      encode: (args) => _encodeGetUrlArgs(args),
+      decodeArgs: (raw) => _decodeGetUrlArgs(raw),
+      decode: (raw) =>
+          raw == null ? null : expectString(raw, label: 'GetUrlResult'),
+      encodeResult: (value) => value,
+    );
+
+final ConvexQueryReference<NoArgs, List<ListResultItem>> listQueryReference =
+    ConvexQueryReference(
+      name: 'files:list',
+      encode: (args) => const <String, dynamic>{},
+      decodeArgs: (raw) => const NoArgs(),
+      decode: (raw) => expectList(
+        raw,
+        label: 'ListResult',
+      ).map((item) => _decodeListResultItem(item)).toList(),
+      encodeResult: (value) =>
+          value.map((item) => _encodeListResultItem(item)).toList(),
+    );
