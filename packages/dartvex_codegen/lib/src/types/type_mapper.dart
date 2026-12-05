@@ -72,6 +72,11 @@ class TypeRenderContext {
   final Map<String, String> _suggestedToReserved = <String, String>{};
   final Map<String, String> _exactTypeOwners = <String, String>{};
 
+  /// Sealed type names of discriminated unions already declared in this
+  /// context, keyed by structural identity, so a repeated union reuses the
+  /// first declaration instead of colliding on its variant class names.
+  final Map<String, String> discriminatedUnionTypeNames = <String, String>{};
+
   /// Whether the generated file needs `dart:typed_data`.
   bool usesTypedData = false;
 
@@ -869,7 +874,15 @@ class TypeMapper {
     required TypeRenderContext context,
     required bool nullable,
   }) {
+    final identity = convexTypeIdentity(
+      ConvexUnionType([for (final member in union.members) member.object]),
+    );
+    final existing = context.discriminatedUnionTypeNames[identity];
+    if (existing != null) {
+      return _namedUnionMappedType(existing, nullable: nullable);
+    }
     final typeName = context.reserveTypeName(suggestedName);
+    context.discriminatedUnionTypeNames[identity] = typeName;
     final declaration = StringBuffer(
       'sealed class $typeName {\n  const $typeName();\n',
     );
@@ -1110,6 +1123,10 @@ class TypeMapper {
           '}',
     );
 
+    return _namedUnionMappedType(typeName, nullable: nullable);
+  }
+
+  MappedType _namedUnionMappedType(String typeName, {required bool nullable}) {
     final dartType =
         nullable
             ? DartNullableType(DartNamedType(typeName))
