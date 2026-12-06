@@ -11,6 +11,8 @@ class GenerateConfig {
     required this.watch,
     this.discriminator = 'kind',
     this.flutterWidgets = false,
+    this.riverpod = false,
+    this.riverpodMutations = false,
     this.projectDirectory,
     this.specFile,
   });
@@ -42,6 +44,12 @@ class GenerateConfig {
   /// Whether to emit typed Flutter query and mutation widgets.
   final bool flutterWidgets;
 
+  /// Whether to emit Riverpod providers for live and paginated queries.
+  final bool riverpod;
+
+  /// Whether to emit bindings for Riverpod's experimental mutations.
+  final bool riverpodMutations;
+
   /// Returns a copy with filesystem paths normalized to absolute paths.
   GenerateConfig normalize() {
     return GenerateConfig(
@@ -58,6 +66,8 @@ class GenerateConfig {
       watch: watch,
       discriminator: discriminator,
       flutterWidgets: flutterWidgets,
+      riverpod: riverpod,
+      riverpodMutations: riverpodMutations,
     );
   }
 

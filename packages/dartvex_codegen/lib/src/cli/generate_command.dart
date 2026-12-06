@@ -121,6 +121,16 @@ class GenerateCommand {
       ..addOption('discriminator', defaultsTo: 'kind')
       ..addFlag('flutter-widgets', negatable: false)
       ..addFlag(
+        'riverpod',
+        negatable: false,
+        help: 'Emit Riverpod providers for live and paginated queries.',
+      )
+      ..addFlag(
+        'riverpod-mutations',
+        negatable: false,
+        help: 'Emit bindings for Riverpod experimental mutations.',
+      )
+      ..addFlag(
         'watch',
         negatable: false,
         help:
@@ -195,6 +205,8 @@ class GenerateCommand {
       watch: parsed['watch'] as bool,
       discriminator: parsed['discriminator'] as String,
       flutterWidgets: parsed['flutter-widgets'] as bool,
+      riverpod: parsed['riverpod'] as bool,
+      riverpodMutations: parsed['riverpod-mutations'] as bool,
     );
     config.validate();
     final normalizedConfig = config.normalize();
@@ -281,6 +293,8 @@ class GenerateCommand {
       schema: schema,
       discriminator: config.discriminator,
       generateFlutterWidgets: config.flutterWidgets,
+      generateRiverpod: config.riverpod,
+      generateRiverpodMutations: config.riverpodMutations,
     ).generate(spec);
 
     if (config.dryRun) {
