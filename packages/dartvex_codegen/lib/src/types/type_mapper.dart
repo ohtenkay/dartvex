@@ -277,11 +277,30 @@ class TypeMapper {
     String? fieldName,
     bool skipSharedType = false,
   }) {
-    if (!skipSharedType) {
-      final sharedType = context.schemaTypes?.resolve(
-        type,
-        fieldName: fieldName,
-      );
+    final schemaTypes = context.schemaTypes;
+    if (!skipSharedType && schemaTypes != null) {
+      var sharedType = schemaTypes.resolve(type, fieldName: fieldName);
+      var nullable = false;
+      if (type is ConvexUnionType) {
+        final members = _flattenUnionMembers(type.value);
+        nullable = members.any(_isNullUnionMember);
+        if (nullable && sharedType == null) {
+          // A nullable schema union can be represented as a nested union.
+          if (!identical(members, type.value)) {
+            sharedType = schemaTypes.resolve(
+              ConvexUnionType(members),
+              fieldName: fieldName,
+            );
+          }
+          // Reuse a matching non-null schema type before local union naming.
+          final nonNull =
+              members.where((member) => !_isNullUnionMember(member)).toList();
+          sharedType ??= schemaTypes.resolve(
+            nonNull.length == 1 ? nonNull.single : ConvexUnionType(nonNull),
+            fieldName: fieldName,
+          );
+        }
+      }
       if (sharedType != null) {
         context.usedSharedTypeNames.add(sharedType.name);
         final mapped = mapType(
@@ -291,13 +310,7 @@ class TypeMapper {
           fieldName: fieldName,
           skipSharedType: true,
         );
-        if (sharedType.isDocument &&
-            type is ConvexUnionType &&
-            type.value.any(
-              (member) =>
-                  member is ConvexNullType ||
-                  member is ConvexLiteralType && member.value == null,
-            )) {
+        if (nullable && mapped.dartType is! DartNullableType) {
           return MappedType(
             dartType: DartNullableType(mapped.dartType),
             encode: _nullableEncode(mapped.encode),
@@ -611,15 +624,9 @@ class TypeMapper {
     required TypeRenderContext context,
     String? fieldName,
   }) {
-    // v.literal(null) admits exactly the same values as v.null(); treating it
-    // as a null member keeps degenerate unions like
-    // v.union(v.null(), v.literal(null)) from reaching the enum builder.
-    bool isNullMember(ConvexType type) =>
-        type is ConvexNullType ||
-        (type is ConvexLiteralType && type.value == null);
     final members = _flattenUnionMembers(union.value);
-    final nullable = members.any(isNullMember);
-    final nonNull = members.where((type) => !isNullMember(type)).toList();
+    final nullable = members.any(_isNullUnionMember);
+    final nonNull = members.where((type) => !_isNullUnionMember(type)).toList();
 
     if (nonNull.isEmpty) {
       // A union of only null members (v.union(v.null(), v.null())) is just
@@ -1203,6 +1210,11 @@ class TypeMapper {
       ..write('}');
     return buffer.toString();
   }
+
+  // v.literal(null) admits exactly the same values as v.null().
+  bool _isNullUnionMember(ConvexType type) =>
+      type is ConvexNullType ||
+      (type is ConvexLiteralType && type.value == null);
 
   /// Replaces every member that is itself a union by its own members, at any
   /// depth: `v.union(v.union(a, b), c)` admits exactly the values of
