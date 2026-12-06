@@ -440,6 +440,85 @@ void main() {
       expect(events, contains('required Map<String, double> scores'));
     });
 
+    group('reuses shared schema unions in nullable fields', () {
+      const drinkCategory = ConvexUnionType([
+        ConvexObjectType({
+          'kind': ConvexField(
+            fieldType: ConvexLiteralType('beer'),
+            optional: false,
+          ),
+        }),
+        ConvexObjectType({
+          'kind': ConvexField(
+            fieldType: ConvexLiteralType('wine'),
+            optional: false,
+          ),
+        }),
+      ]);
+      const schema = SchemaSpec(
+        tables: [
+          SchemaTableSpec(
+            name: 'drink',
+            documentType: ConvexObjectType({
+              'drinkCategory': ConvexField(
+                fieldType: drinkCategory,
+                optional: false,
+              ),
+            }),
+          ),
+        ],
+      );
+      final nullableTypes = {
+        'nested': const ConvexUnionType([drinkCategory, ConvexNullType()]),
+        'flat': ConvexUnionType([
+          ...drinkCategory.value,
+          const ConvexNullType(),
+        ]),
+      };
+
+      for (final entry in nullableTypes.entries) {
+        for (final nullableFirst in [true, false]) {
+          test('${entry.key}, nullable field first: $nullableFirst', () {
+            final fields = [
+              MapEntry(
+                'category',
+                ConvexField(fieldType: entry.value, optional: false),
+              ),
+              const MapEntry(
+                'drinkCategory',
+                ConvexField(fieldType: drinkCategory, optional: false),
+              ),
+            ];
+            final output = DartGenerator(schema: schema).generate(
+              FunctionsSpec(
+                url: 'https://sample.convex.cloud',
+                functions: [
+                  _function(
+                    identifier: 'session.ts:recap',
+                    functionType: 'Query',
+                    returns: ConvexObjectType(
+                      Map.fromEntries(nullableFirst ? fields : fields.reversed),
+                    ),
+                  ),
+                ],
+              ),
+            );
+
+            final session = output.files['modules/session.dart']!;
+            expect(
+              output.files['types.dart'],
+              contains('sealed class DrinkCategory'),
+            );
+            expect(session, contains('DrinkCategory? category'));
+            expect(session, contains('DrinkCategory drinkCategory'));
+            expect(session, isNot(contains('sealed class')));
+            expect(session, contains('_encodeDrinkCategory'));
+            expect(session, contains('_decodeDrinkCategory'));
+          });
+        }
+      }
+    });
+
     test('deduplicates union nested types even when args map twice', () {
       // Function args are mapped once as an object and once per field, so
       // union case-name claims must be stable across both passes.
