@@ -1343,7 +1343,7 @@ $generatedFileIgnores
 import 'dart:async';
 import 'dart:typed_data';
 
-import '$clientImport';
+import '$clientImport';${generateRiverpod ? "\nimport '$_riverpodImport' as riverpod;" : ''}
 
 abstract class ConvexTableId {
   const ConvexTableId(this.value);
@@ -1524,7 +1524,7 @@ class TypedConvexSubscription<T> {
   }
 }
 
-class TypedConvexPaginatedResult<T> {
+class TypedConvexPaginatedResult<T>${generateRiverpod ? ' implements riverpod.PaginatedQueryState' : ''} {
   const TypedConvexPaginatedResult({
     required this.items,
     required this.status,
