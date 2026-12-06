@@ -18,6 +18,15 @@ abstract interface class PaginatedQueryState {
   bool get hasPendingWrites;
 }
 
+extension PaginatedQueryStatus on PaginatedQueryState {
+  bool get isLoadingFirstPage =>
+      status == ConvexPaginationStatus.loadingFirstPage;
+  bool get isLoadingMore => status == ConvexPaginationStatus.loadingMore;
+  bool get isLoading => isLoadingFirstPage || isLoadingMore;
+  bool get hasError => status == ConvexPaginationStatus.error;
+  bool get hasMore => !isDone;
+}
+
 /// Watches two independently paginated providers with shared controls.
 ///
 /// Pass `ref.watch` so the group follows both providers' lifecycles. Each
@@ -57,7 +66,7 @@ final class PaginatedQueryGroup<
   final Ref? _secondRef;
 
   /// Whether either query is loading its first or an additional page.
-  bool get isLoading => _isLoading(first.status) || _isLoading(second.status);
+  bool get isLoading => first.isLoading || second.isLoading;
 
   bool get hasPendingWrites =>
       first.hasPendingWrites || second.hasPendingWrites;
@@ -87,10 +96,6 @@ final class PaginatedQueryGroup<
       act(_secondController);
     }
   }
-
-  static bool _isLoading(ConvexPaginationStatus status) =>
-      status == ConvexPaginationStatus.loadingFirstPage ||
-      status == ConvexPaginationStatus.loadingMore;
 }
 
 /// Connects the generated typed query handle to the pagination controller.
@@ -147,6 +152,8 @@ final class PaginatedQueryController<State> extends Notifier<State> {
   final State Function(Object, State?) _failure;
   Ref? _activeRef;
   ConvexPaginatedQuery? _query;
+  Completer<void>? _refresh;
+  int _pageGeneration = 0;
 
   @override
   State build() {
@@ -156,8 +163,12 @@ final class PaginatedQueryController<State> extends Notifier<State> {
     queryRef.onDispose(() {
       _activeRef = null;
       _query = null;
+      _completeRefresh();
     });
+    return _startQuery(queryRef, client);
+  }
 
+  State _startQuery(Ref queryRef, ConvexFunctionCaller client) {
     final ConvexPaginatedQuery query;
     try {
       query = _open(client);
@@ -168,22 +179,44 @@ final class PaginatedQueryController<State> extends Notifier<State> {
     queryRef.onDispose(query.cancel);
     final typed = _wrap(query);
 
-    void publish(State snapshot) {
-      // Dartvex can emit synchronously from a scroll callback during layout.
-      scheduleMicrotask(() {
-        if (identical(_query, query) && queryRef.mounted) {
-          state = snapshot;
-        }
-      });
-    }
-
     final subscription = typed.stream.listen(
-      publish,
+      (snapshot) => _publish(queryRef, snapshot),
       onError: (Object error, StackTrace _) =>
-          publish(_failure(error, typed.current())),
+          _publish(queryRef, _failure(error, typed.current())),
+      onDone: () {
+        if (identical(_query, query)) {
+          _query = null;
+          final pending = _refresh;
+          // Publish the terminal snapshot before settling any waiting refresh.
+          scheduleMicrotask(() {
+            if (identical(_refresh, pending)) _completeRefresh();
+          });
+        }
+      },
     );
     queryRef.onDispose(() => unawaited(subscription.cancel()));
     return typed.current();
+  }
+
+  void _publish(Ref queryRef, State snapshot) {
+    final generation = _pageGeneration;
+    // Dartvex can emit synchronously from a scroll callback during layout.
+    scheduleMicrotask(() {
+      if (!identical(_activeRef, queryRef) || generation != _pageGeneration) {
+        return;
+      }
+      if (_refresh != null &&
+          _status(snapshot) != ConvexPaginationStatus.loadingFirstPage) {
+        _completeRefresh();
+      }
+      state = snapshot;
+    });
+  }
+
+  void _completeRefresh() {
+    final pending = _refresh;
+    _refresh = null;
+    pending?.complete();
   }
 
   /// Loads another page when the current one is ready and has a cursor.
@@ -203,4 +236,28 @@ final class PaginatedQueryController<State> extends Notifier<State> {
 
   /// Releases the current pages and starts again from the first page.
   void reset() => _activeRef?.invalidateSelf();
+
+  /// Restarts at page one and waits for its result.
+  ///
+  /// Concurrent calls share the same refresh. Failures are exposed through the
+  /// provider's state. The future also completes if the provider is disposed.
+  Future<void> refresh() {
+    if (_refresh case final pending?) return pending.future;
+    final queryRef = _activeRef;
+    if (queryRef == null) return Future.value();
+
+    final pending = _refresh = Completer<void>();
+    _pageGeneration++;
+    try {
+      if (_query case final query?) {
+        query.reset();
+      } else {
+        final client = queryRef.read(convexClientProvider);
+        _publish(queryRef, _startQuery(queryRef, client));
+      }
+    } on Object catch (error) {
+      _publish(queryRef, _failure(error, null));
+    }
+    return pending.future;
+  }
 }
