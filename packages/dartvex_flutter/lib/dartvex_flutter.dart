@@ -22,7 +22,6 @@ export 'package:dartvex/dartvex.dart'
         TypedOptimisticLocalStore,
         TypedOptimisticQueryEntry,
         TypedOptimisticUpdate,
-        OptimisticMutationContext,
         bindTypedOptimisticUpdate,
         ConvexStorageException,
         OptimisticLocalStore,
