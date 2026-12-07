@@ -962,16 +962,18 @@ final class $binding {
     required Set<String> namedArgs,
   }) {
     final providerName = _riverpodProviderName(node, methodName);
-    final snapshotName =
-        '${providerName.substring(0, providerName.length - 'Provider'.length)}'
-        'SnapshotProvider';
+    final queryName = providerName.substring(
+      0,
+      providerName.length - 'Provider'.length,
+    );
+    final snapshotName = '${queryName}SnapshotProvider';
     final reference = '${methodName}QueryReference';
     if (signature.isEmpty) {
       return '''
-final _${providerName}Binding = support\$.liveQuery($reference);
+final $queryName = support\$.liveQuery($reference);
 
-final $providerName = _${providerName}Binding.value;
-final $snapshotName = _${providerName}Binding.snapshot;
+final $providerName = $queryName.value;
+final $snapshotName = $queryName.snapshot;
 ''';
     }
     final arguments =
@@ -979,6 +981,9 @@ final $snapshotName = _${providerName}Binding.snapshot;
             ? 'args'
             : '(${namedArgs.map((name) => '$name: $name').join(', ')})';
     return '''
+support\$.ConvexLiveQuery<$resultType> $queryName($signature) =>
+    _${providerName}Family($arguments);
+
 support\$.Provider<support\$.AsyncValue<$resultType>> $providerName($signature) =>
     _${providerName}Family($arguments).value;
 
@@ -1022,6 +1027,7 @@ $generatedFileIgnores
 ${imports.render()}
 import '$supportImport' as support\$;
 
+${mutations ? '' : "export '$supportImport' show ConvexLiveQuery, ConvexLiveQueryRetry;\n"}
 ${declarations.join('\n')}
 ''';
   }
@@ -1036,8 +1042,8 @@ import '$_riverpodImport' as support;
 import '../api.dart';
 
 export '$_riverpodImport'
-    show AsyncValue, ConvexLiveQuerySnapshot, NoArgs, Provider, StreamProvider,
-        liveQuery, liveQueryFamily;
+    show AsyncValue, ConvexLiveQuery, ConvexLiveQueryRetry, ConvexLiveQuerySnapshot,
+        NoArgs, Provider, StreamProvider, liveQuery, liveQueryFamily;
 
 /// The generated API for the application client.
 final convexApiProvider = support.Provider<ConvexApi>(

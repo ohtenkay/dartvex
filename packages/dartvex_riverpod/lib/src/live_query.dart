@@ -1,4 +1,5 @@
 import 'package:dartvex/dartvex.dart';
+import 'package:riverpod/experimental/mutation.dart' show MutationTarget;
 import 'package:riverpod/riverpod.dart';
 
 import 'query.dart';
@@ -6,11 +7,18 @@ import 'query.dart';
 /// Two views of a single live subscription.
 ///
 /// Watch [value] for ordinary loading, error, and data handling, or [snapshot]
-/// for Convex metadata. Invalidate [snapshot] to restart the subscription.
+/// for Convex metadata. Use [ConvexLiveQueryRetry.retry] to restart the
+/// subscription.
 typedef ConvexLiveQuery<T> = ({
   Provider<AsyncValue<T>> value,
   StreamProvider<ConvexLiveQuerySnapshot<T>> snapshot,
 });
+
+extension ConvexLiveQueryRetry<T> on ConvexLiveQuery<T> {
+  /// Restarts the subscription shared by [ConvexLiveQuery.value] and
+  /// [ConvexLiveQuery.snapshot].
+  void retry(MutationTarget target) => target.container.invalidate(snapshot);
+}
 
 /// A live query event with its decoded state and Convex metadata.
 final class ConvexLiveQuerySnapshot<T> {
