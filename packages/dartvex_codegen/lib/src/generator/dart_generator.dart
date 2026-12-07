@@ -205,8 +205,7 @@ class DartGenerator {
       );
       files['riverpod/providers.dart'] = _formatOrThrow(
         '$generatedFileHeader\n$generatedFileIgnores\n\n'
-            "export '$_riverpodImport' show ConvexLiveQuerySnapshot, "
-            "convexClientProvider;\n"
+            "export '$_riverpodImport' show LiveQueryProvider, convexClientProvider;\n"
             "export 'bindings.dart' show convexApiProvider, "
             "PaginatedQueryController, PaginatedQueryProvider;\n"
             '${riverpodPaths.map((file) => "export '$file';").join('\n')}\n',
@@ -962,16 +961,10 @@ final class $binding {
     required Set<String> namedArgs,
   }) {
     final providerName = _riverpodProviderName(node, methodName);
-    final snapshotName =
-        '${providerName.substring(0, providerName.length - 'Provider'.length)}'
-        'SnapshotProvider';
     final reference = '${methodName}QueryReference';
     if (signature.isEmpty) {
       return '''
-final _${providerName}Binding = support\$.liveQuery($reference);
-
-final $providerName = _${providerName}Binding.value;
-final $snapshotName = _${providerName}Binding.snapshot;
+final $providerName = support\$.liveQuery($reference);
 ''';
     }
     final arguments =
@@ -979,11 +972,8 @@ final $snapshotName = _${providerName}Binding.snapshot;
             ? 'args'
             : '(${namedArgs.map((name) => '$name: $name').join(', ')})';
     return '''
-support\$.Provider<support\$.AsyncValue<$resultType>> $providerName($signature) =>
-    _${providerName}Family($arguments).value;
-
-support\$.StreamProvider<support\$.ConvexLiveQuerySnapshot<$resultType>>
-    $snapshotName($signature) => _${providerName}Family($arguments).snapshot;
+support\$.LiveQueryProvider<$resultType> $providerName($signature) =>
+    _${providerName}Family($arguments);
 
 final _${providerName}Family = support\$.liveQueryFamily($reference);
 ''';
@@ -1036,8 +1026,7 @@ import '$_riverpodImport' as support;
 import '../api.dart';
 
 export '$_riverpodImport'
-    show AsyncValue, ConvexLiveQuerySnapshot, NoArgs, Provider, StreamProvider,
-        liveQuery, liveQueryFamily;
+    show LiveQueryProvider, NoArgs, liveQuery, liveQueryFamily;
 
 /// The generated API for the application client.
 final convexApiProvider = support.Provider<ConvexApi>(
