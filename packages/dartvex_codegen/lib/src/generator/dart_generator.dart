@@ -217,6 +217,7 @@ class DartGenerator {
       files['riverpod/mutations.dart'] = _formatOrThrow(
         '$generatedFileHeader\n$generatedFileIgnores\n\n'
             "export '$_riverpodImport' show convexClientProvider, "
+            "ConvexMutationMode, ConvexMutationState, "
             "MutationResultDecodeException, MutationCancelledException, "
             "MutationSupersededException;\n"
             '${riverpodMutationPaths.map((file) => "export '$file';").join('\n')}\n',
@@ -856,7 +857,6 @@ class DartGenerator {
         riverpodMutation = _renderRiverpodMutation(
           node: node,
           methodName: methodName,
-          label: functionNameLiteral,
           argsType: referenceArgsType,
           resultType: mutationResultType,
           namedParameters: namedParameters,
@@ -901,7 +901,6 @@ class DartGenerator {
   String _renderRiverpodMutation({
     required _ModuleNode node,
     required String methodName,
-    required String label,
     required String argsType,
     required String resultType,
     required List<String> namedParameters,
@@ -918,56 +917,37 @@ class DartGenerator {
             : argNames.isEmpty
             ? r'const support$.NoArgs()'
             : '(${argNames.map((name) => '$name: $name').join(', ')})';
-    var optimisticName = 'optimisticUpdate';
-    while (argNames.contains(optimisticName)) {
-      optimisticName = '${optimisticName}Callback';
-    }
-    final parameters = [
-      ...hasPositionalArgs ? positionalParameters : namedParameters,
-      'support\$.TypedOptimisticUpdate<$argType>? $optimisticName',
-    ].join(', ');
-    final signature = hasPositionalArgs ? '[$parameters]' : '{$parameters}';
+    final signature =
+        hasPositionalArgs
+            ? ', [${positionalParameters.join(', ')}]'
+            : namedParameters.isEmpty
+            ? ''
+            : ', {${namedParameters.join(', ')}}';
     return '''
-final _${name}State = support\$.Mutation<$resultType>(label: $label);
+final _${name}Definition = support\$.ConvexMutationDefinition(${methodName}MutationReference);
 
-/// Tracks writes for one form or item. Single mode rejects overlapping calls.
-$binding $name(Object key, {bool single = true}) =>
-    $binding._(_${name}State(key), ${methodName}MutationReference, single);
-
-/// Coalesces unsent replacement writes for one watched form.
-final ${name}LatestProvider = support\$.latestMutationProvider(
-  ${methodName}MutationReference,
-  (mutation, queue) => $binding._(
-    mutation,
-    ${methodName}MutationReference,
-    true,
-    latest: queue,
+/// Tracks writes for one form or item.
+$binding $name(Object key, {
+  support\$.ConvexMutationMode mode = support\$.ConvexMutationMode.single,
+  support\$.TypedOptimisticUpdate<$argType>? optimisticUpdate,
+}) => $binding._(
+  _${name}Definition.bind(
+    key,
+    mode: mode,
+    optimisticUpdate: optimisticUpdate,
   ),
 );
 
 final class $binding {
-  const $binding._(this._mutation, this._reference, this._single, {
-    support\$.LatestMutationQueue<$resultType>? latest,
-  }) : _latest = latest;
+  const $binding._(this._delegate);
 
-  final support\$.Mutation<$resultType> _mutation;
-  final support\$.ConvexMutationReference<$argType, $resultType> _reference;
-  final bool _single;
-  final support\$.LatestMutationQueue<$resultType>? _latest;
+  final support\$.ConvexMutationBinding<$argType, $resultType> _delegate;
 
   support\$.ProviderListenable<support\$.MutationState<$resultType>> get state =>
-      _mutation;
+      _delegate.state;
 
-  Future<$resultType> run(support\$.MutationTarget target\$, $signature) =>
-      support\$.runMutation(
-        target\$,
-        _mutation,
-        _reference,
-        $arguments,
-        single: _single,
-        optimisticUpdate: $optimisticName,
-        latest: _latest,
-      );
+  Future<$resultType> run(support\$.MutationTarget target\$$signature) =>
+      _delegate.run(target\$, $arguments);
 }
 ''';
   }

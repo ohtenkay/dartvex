@@ -8,10 +8,7 @@ export 'package:riverpod/riverpod.dart'
 
 export 'src/client.dart';
 export 'src/latest_mutation.dart'
-    show
-        LatestMutationQueue,
-        MutationCancelledException,
-        MutationSupersededException;
+    show MutationCancelledException, MutationSupersededException;
 export 'src/live_query.dart';
 export 'src/mutation.dart';
 export 'src/pagination.dart';
