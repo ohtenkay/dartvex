@@ -35,6 +35,8 @@ dev_dependencies:
   flutter_launcher_icons: ^0.14.0
 
 dependency_overrides:
+  dartvex_flutter_runtime:
+    path: ../../packages/dartvex_flutter_runtime
   dartvex:
     path: ../../packages/dartvex
 

@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:dartvex/dartvex.dart';
-import 'package:dartvex_flutter/src/transport/cupertino_web_socket_adapter.dart';
+import 'package:dartvex_flutter_runtime/src/transport/cupertino_web_socket_adapter.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:web_socket/web_socket.dart';
 

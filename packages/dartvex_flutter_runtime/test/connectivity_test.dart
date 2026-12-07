@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:connectivity_plus/connectivity_plus.dart';
-import 'package:dartvex_flutter/dartvex_flutter.dart';
+import 'package:dartvex_flutter_runtime/dartvex_flutter_runtime.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
