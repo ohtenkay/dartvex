@@ -50,10 +50,15 @@ write_overrides() {
   } > "$target_dir/pubspec_overrides.yaml"
 }
 
+dependencies=()
 if [ "$package_name" != "dartvex" ] &&
   grep -qE '^[[:space:]]+dartvex:' "$package_dir/pubspec.yaml"; then
-  write_overrides "$package_dir" dartvex
+  dependencies+=(dartvex)
 fi
+if [ "$package_name" = "dartvex_flutter" ]; then
+  dependencies+=(dartvex_flutter_runtime)
+fi
+write_overrides "$package_dir" "${dependencies[@]}"
 
 while IFS= read -r nested_pubspec; do
   nested_dir="$(dirname "$nested_pubspec")"
@@ -66,5 +71,8 @@ while IFS= read -r nested_pubspec; do
     dependencies+=("$package_name")
   fi
 
+  if [ "$package_name" = "dartvex_flutter" ]; then
+    dependencies+=(dartvex_flutter_runtime)
+  fi
   write_overrides "$nested_dir" "${dependencies[@]}"
 done < <(find "$package_dir" -mindepth 2 -name pubspec.yaml -print)

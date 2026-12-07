@@ -32,13 +32,11 @@ export 'package:dartvex/dartvex.dart'
         defaultWebSocketAdapterOverride;
 
 export 'src/action_builder.dart' show ConvexAction, ConvexActionBuilder;
-// NSURLSession transport: installed automatically on iOS/macOS via
-// DartvexFlutterPlugin.registerWith(); installCupertinoTransport is exported
-// for apps that need to re-install it after opting out.
+
+export 'package:dartvex_flutter_runtime/dartvex_flutter_runtime.dart'
+    show ConnectivityPlusSignal, installCupertinoTransport;
+
 export 'src/plugin.dart' show DartvexFlutterPlugin;
-export 'src/transport/cupertino_web_socket_adapter_stub.dart'
-    if (dart.library.io) 'src/transport/cupertino_web_socket_adapter.dart'
-    show installCupertinoTransport;
 export 'src/media_types.dart'
     show
         ConvexAssetCacheMetrics,
@@ -70,7 +68,6 @@ export 'src/connection_builder.dart'
         ConvexConnectionWidgetBuilder;
 export 'src/connection_indicator.dart'
     show ConvexConnectionIndicator, ConvexConnectionIndicatorBuilder;
-export 'src/connectivity.dart' show ConnectivityPlusSignal;
 export 'src/mutation_builder.dart'
     show
         ConvexMutation,

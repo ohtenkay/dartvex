@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:dartvex_flutter/src/transport/deferred_close_client.dart';
+import 'package:dartvex_flutter_runtime/src/transport/deferred_close_client.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 

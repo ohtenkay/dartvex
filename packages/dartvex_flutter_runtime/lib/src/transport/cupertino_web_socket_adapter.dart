@@ -14,7 +14,7 @@ import 'deferred_close_client.dart';
 /// Installs the NSURLSession-backed WebSocket and HTTP transports as the
 /// process-wide defaults on iOS and macOS. No-op elsewhere.
 ///
-/// Called automatically by `DartvexFlutterPlugin.registerWith()` before
+/// Called automatically by `DartvexFlutterRuntimePlugin.registerWith()` before
 /// `main()` on Apple platforms. Covers every network path the SDK uses:
 /// the sync WebSocket, storage uploads, and auth endpoints all travel the
 /// system network stack instead of raw `dart:io` sockets. Apps can opt back

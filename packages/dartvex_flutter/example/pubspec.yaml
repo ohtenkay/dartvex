@@ -19,5 +19,9 @@ dev_dependencies:
   flutter_test:
     sdk: flutter
 
+dependency_overrides:
+  dartvex_flutter_runtime:
+    path: ../../dartvex_flutter_runtime
+
 flutter:
   uses-material-design: true

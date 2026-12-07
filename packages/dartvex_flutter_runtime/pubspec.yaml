@@ -1,0 +1,32 @@
+name: dartvex_flutter_runtime
+description: Flutter connectivity and Apple network transports for Dartvex.
+version: 0.1.0
+repository: https://github.com/ohtenkay/dartvex/tree/main/packages/dartvex_flutter_runtime
+
+environment:
+  sdk: ^3.10.0
+  flutter: '>=3.38.1'
+
+dependencies:
+  connectivity_plus: '>=6.1.0 <8.0.0'
+  cupertino_http: '>=3.1.0 <4.0.0'
+  dartvex: ^0.4.2
+  flutter:
+    sdk: flutter
+  http: ^1.5.0
+  meta: ^1.15.0
+  objective_c: '>=9.5.0 <10.0.0'
+  web_socket: ^1.0.1
+
+dev_dependencies:
+  flutter_lints: ^6.0.0
+  flutter_test:
+    sdk: flutter
+
+flutter:
+  plugin:
+    platforms:
+      ios:
+        dartPluginClass: DartvexFlutterRuntimePlugin
+      macos:
+        dartPluginClass: DartvexFlutterRuntimePlugin

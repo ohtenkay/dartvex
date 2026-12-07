@@ -73,7 +73,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        package: [dartvex_flutter]
+        package: [dartvex_flutter, dartvex_flutter_runtime]
     steps:
       - uses: actions/checkout@v7
       - uses: subosito/flutter-action@v2
@@ -119,7 +119,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        package: [dartvex_flutter]
+        package: [dartvex_flutter, dartvex_flutter_runtime]
     steps:
       - uses: actions/checkout@v7
       - uses: subosito/flutter-action@v2
@@ -127,6 +127,7 @@ jobs:
       - name: Use local dartvex dependency
         run: bash scripts/ci-local-dependency-overrides.sh packages/${{ matrix.package }}
       - name: Analyze generated Flutter bindings
+        if: matrix.package == 'dartvex_flutter'
         run: |
           bash scripts/ci-local-dependency-overrides.sh packages/dartvex_codegen
           (cd packages/dartvex_codegen && dart pub get)
@@ -320,6 +321,12 @@ jobs:
           flutter pub get
           flutter test
       - run: cd example/flutter_app && flutter pub get
+      - name: Test Flutter runtime on macOS
+        run: |
+          bash scripts/ci-local-dependency-overrides.sh packages/dartvex_flutter_runtime
+          cd packages/dartvex_flutter_runtime
+          flutter pub get
+          flutter test
       - name: Build unsigned iOS simulator app
         run: cd example/flutter_app && flutter build ios --simulator --debug --no-codesign --no-pub
       - name: Build macOS app
