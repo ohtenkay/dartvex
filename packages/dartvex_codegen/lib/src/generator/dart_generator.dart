@@ -926,13 +926,15 @@ class DartGenerator {
     return '''
 final _${name}Definition = support\$.ConvexMutationDefinition(${methodName}MutationReference);
 
-/// Tracks writes for one form or item.
-$binding $name(Object key, {
+/// Tracks writes for one form or item. Keep the binding for the form's lifetime.
+/// Pass a stable key to share submission state across bindings.
+$binding $name({
+  Object? key,
   support\$.ConvexMutationMode mode = support\$.ConvexMutationMode.single,
   support\$.TypedOptimisticUpdate<$argType>? optimisticUpdate,
 }) => $binding._(
   _${name}Definition.bind(
-    key,
+    key ?? Object(),
     mode: mode,
     optimisticUpdate: optimisticUpdate,
   ),
