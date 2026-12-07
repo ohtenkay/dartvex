@@ -38,7 +38,6 @@ final class LatestMutationQueue<Result> {
     if (_disposed) return Future.error(const MutationCancelledException());
 
     final batch = _batch ??= _WriteBatch(client.queryIdentityGeneration);
-    final revision = batch.revision;
     final write = _Write(prepare, optimisticUpdate);
     batch.submissions.add(write);
     // Applying an overlay can synchronously notify a listener that submits
@@ -52,9 +51,8 @@ final class LatestMutationQueue<Result> {
         batch.started = true;
         _track(batch, track).ignore();
       } else {
-        final reportFailure = batch.revision == revision;
         _release(batch);
-        if (reportFailure) track(() => write.completer.future).ignore();
+        track(() => write.completer.future).ignore();
       }
     }
     return write.completer.future;
@@ -65,11 +63,10 @@ final class LatestMutationQueue<Result> {
     try {
       while (_isCurrent(batch) && batch.submissions.isNotEmpty) {
         final write = batch.submissions.removeFirst();
-        final revision = batch.revision;
         try {
           write.send = write.prepare();
-          _applyOverlay(batch, write.update, revision);
-          if (!_isCurrent(batch) || revision != batch.revision) {
+          _applyOverlay(batch, write.update);
+          if (!_isCurrent(batch)) {
             throw const MutationCancelledException();
           }
           batch.pending?.completer.completeError(
@@ -88,7 +85,6 @@ final class LatestMutationQueue<Result> {
   void _applyOverlay(
     _WriteBatch<Result> batch,
     convex.OptimisticUpdate? update,
-    int revision,
   ) {
     final previous = batch.overlay;
     if (update == null) {
@@ -98,7 +94,7 @@ final class LatestMutationQueue<Result> {
       previous.replace(update);
     } else {
       final created = client.createOptimisticUpdate(update);
-      if (_isCurrent(batch) && revision == batch.revision) {
+      if (_isCurrent(batch)) {
         batch.overlay = created;
       } else {
         created.dispose();
@@ -143,11 +139,6 @@ final class LatestMutationQueue<Result> {
       identical(_batch, batch) &&
       batch.identity == client.queryIdentityGeneration;
 
-  /// Drops unsent work as soon as the form loses its last listener.
-  void cancelPending() {
-    if (_batch case final batch?) _cancelPending(batch);
-  }
-
   void dispose() {
     _disposed = true;
     if (_batch case final batch?) _release(batch);
@@ -155,11 +146,6 @@ final class LatestMutationQueue<Result> {
 
   void _release(_WriteBatch<Result> batch) {
     _batch = null;
-    _cancelPending(batch);
-  }
-
-  void _cancelPending(_WriteBatch<Result> batch) {
-    batch.revision++;
     batch.pending?.completer.completeError(const MutationCancelledException());
     batch.pending = null;
     while (batch.submissions.isNotEmpty) {
@@ -182,7 +168,6 @@ final class _WriteBatch<Result> {
   convex.OptimisticUpdateHandle? overlay;
   bool preparing = false;
   bool started = false;
-  int revision = 0;
 }
 
 final class _Write<Result> {

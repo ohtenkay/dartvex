@@ -89,7 +89,7 @@ final class _LatestMutation<Result> extends Notifier<MutationState<Result>> {
     }
     final activeQueue = queue = LatestMutationQueue<Result>(client);
     mutation = Mutation<Result>(label: label);
-    ref.onCancel(activeQueue.cancelPending);
+    // Riverpod also calls onCancel when a mounted form goes offscreen.
     ref.onDispose(activeQueue.dispose);
     ref.listen(mutation, (_, next) => state = next);
     return ref.read(mutation);
