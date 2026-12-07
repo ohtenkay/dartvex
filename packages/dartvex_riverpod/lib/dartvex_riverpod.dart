@@ -9,7 +9,6 @@ export 'package:riverpod/riverpod.dart'
 export 'src/client.dart';
 export 'src/latest_mutation.dart'
     show MutationCancelledException, MutationSupersededException;
-export 'src/live_query.dart';
 export 'src/mutation.dart';
 export 'src/pagination.dart';
-export 'src/query.dart' show queryProvider, queryFamily;
+export 'src/query.dart' show LiveQueryProvider, liveQuery, liveQueryFamily;

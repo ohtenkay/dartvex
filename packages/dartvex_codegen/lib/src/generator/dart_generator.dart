@@ -205,8 +205,7 @@ class DartGenerator {
       );
       files['riverpod/providers.dart'] = _formatOrThrow(
         '$generatedFileHeader\n$generatedFileIgnores\n\n'
-            "export '$_riverpodImport' show ConvexLiveQuerySnapshot, "
-            "convexClientProvider;\n"
+            "export '$_riverpodImport' show LiveQueryProvider, convexClientProvider;\n"
             "export 'bindings.dart' show convexApiProvider, "
             "PaginatedQueryController, PaginatedQueryProvider;\n"
             '${riverpodPaths.map((file) => "export '$file';").join('\n')}\n',
@@ -962,18 +961,10 @@ final class $binding {
     required Set<String> namedArgs,
   }) {
     final providerName = _riverpodProviderName(node, methodName);
-    final queryName = providerName.substring(
-      0,
-      providerName.length - 'Provider'.length,
-    );
-    final snapshotName = '${queryName}SnapshotProvider';
     final reference = '${methodName}QueryReference';
     if (signature.isEmpty) {
       return '''
-final $queryName = support\$.liveQuery($reference);
-
-final $providerName = $queryName.value;
-final $snapshotName = $queryName.snapshot;
+final $providerName = support\$.liveQuery($reference);
 ''';
     }
     final arguments =
@@ -981,14 +972,8 @@ final $snapshotName = $queryName.snapshot;
             ? 'args'
             : '(${namedArgs.map((name) => '$name: $name').join(', ')})';
     return '''
-support\$.ConvexLiveQuery<$resultType> $queryName($signature) =>
+support\$.LiveQueryProvider<$resultType> $providerName($signature) =>
     _${providerName}Family($arguments);
-
-support\$.Provider<support\$.AsyncValue<$resultType>> $providerName($signature) =>
-    _${providerName}Family($arguments).value;
-
-support\$.StreamProvider<support\$.ConvexLiveQuerySnapshot<$resultType>>
-    $snapshotName($signature) => _${providerName}Family($arguments).snapshot;
 
 final _${providerName}Family = support\$.liveQueryFamily($reference);
 ''';
@@ -1027,7 +1012,6 @@ $generatedFileIgnores
 ${imports.render()}
 import '$supportImport' as support\$;
 
-${mutations ? '' : "export '$supportImport' show ConvexLiveQuery, ConvexLiveQueryRetry;\n"}
 ${declarations.join('\n')}
 ''';
   }
@@ -1042,8 +1026,7 @@ import '$_riverpodImport' as support;
 import '../api.dart';
 
 export '$_riverpodImport'
-    show AsyncValue, ConvexLiveQuery, ConvexLiveQueryRetry, ConvexLiveQuerySnapshot,
-        NoArgs, Provider, StreamProvider, liveQuery, liveQueryFamily;
+    show LiveQueryProvider, NoArgs, liveQuery, liveQueryFamily;
 
 /// The generated API for the application client.
 final convexApiProvider = support.Provider<ConvexApi>(
