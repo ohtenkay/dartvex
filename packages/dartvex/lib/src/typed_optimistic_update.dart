@@ -80,44 +80,15 @@ final class TypedOptimisticQueryEntry<Args, Result> {
   final bool isLoading;
 }
 
-/// Stable values created once for an optimistic mutation invocation.
-final class OptimisticMutationContext {
-  OptimisticMutationContext._(this.temporaryId, this.startedAt);
-
-  static int _nextId = 0;
-  static const String _temporaryIdPrefix = 'optimistic:';
-
-  /// Creates a fresh context for one mutation invocation.
-  factory OptimisticMutationContext.create() {
-    final now = DateTime.now();
-    return OptimisticMutationContext._(
-      '$_temporaryIdPrefix${now.microsecondsSinceEpoch}:${_nextId++}',
-      now.millisecondsSinceEpoch.toDouble(),
-    );
-  }
-
-  /// Stable, local-only ID for temporary query items.
-  final String temporaryId;
-
-  /// Stable client time in milliseconds since the Unix epoch.
-  final double startedAt;
-
-  /// Whether [id] was created for an in-flight optimistic mutation.
-  static bool isTemporaryId(String id) => id.startsWith(_temporaryIdPrefix);
-}
-
 /// Typed optimistic update that can inspect the mutation arguments.
 typedef TypedOptimisticUpdate<Args> = void Function(
   TypedOptimisticLocalStore store,
   Args args,
-  OptimisticMutationContext context,
 );
 
-/// Binds typed arguments and a stable context for each callback replay.
+/// Binds typed arguments for each callback replay.
 OptimisticUpdate bindTypedOptimisticUpdate<Args>(
   TypedOptimisticUpdate<Args> update,
   Args args,
-) {
-  final context = OptimisticMutationContext.create();
-  return (store) => update(TypedOptimisticLocalStore(store), args, context);
-}
+) =>
+    (store) => update(TypedOptimisticLocalStore(store), args);

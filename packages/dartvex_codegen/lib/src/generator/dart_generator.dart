@@ -56,12 +56,16 @@ class DartGenerator {
     this.schema,
     this.discriminator = 'kind',
     this.generateFlutterWidgets = false,
+    this.generateRiverpod = false,
+    this.generateRiverpodMutations = false,
   }) : _naming = naming ?? const Naming();
 
   final Naming _naming;
 
   /// The import used for the generated runtime client dependency in modules.
   final String clientImport;
+  static const _riverpodImport =
+      'package:dartvex_riverpod/dartvex_riverpod.dart';
 
   /// Optional Convex schema used to discover reusable union types.
   final SchemaSpec? schema;
@@ -71,6 +75,12 @@ class DartGenerator {
 
   /// Whether to emit typed Flutter query and mutation widgets.
   final bool generateFlutterWidgets;
+
+  /// Whether to emit Riverpod providers for live and paginated queries.
+  final bool generateRiverpod;
+
+  /// Whether to emit bindings for Riverpod's experimental mutations.
+  final bool generateRiverpodMutations;
 
   SchemaTypeRegistry? _schemaTypes;
   UnionMetadataRegistry? _unionMetadata;
@@ -97,6 +107,8 @@ class DartGenerator {
       _collectTableNames(root),
     );
     final files = <String, String>{};
+    final riverpodPaths = <String>[];
+    final riverpodMutationPaths = <String>[];
 
     files['runtime.dart'] = _formatOrThrow(_buildRuntimeFile(), 'runtime.dart');
 
@@ -116,10 +128,51 @@ class DartGenerator {
         discriminator: discriminator,
         externalTypeNames: _externalTypeNames,
       );
+      final riverpodDeclarations = <String>[];
+      final riverpodMutationDeclarations = <String>[];
       files[filePath] = _formatOrThrow(
-        _renderNode(node, isRoot: isRoot, typeContext: typeContext),
+        _renderNode(
+          node,
+          isRoot: isRoot,
+          typeContext: typeContext,
+          riverpodDeclarations: riverpodDeclarations,
+          riverpodMutationDeclarations: riverpodMutationDeclarations,
+        ),
         filePath,
       );
+      if (riverpodDeclarations.isNotEmpty) {
+        final providerPath =
+            isRoot
+                ? 'riverpod/root.dart'
+                : 'riverpod/queries/${node.pathSegments.join('/')}.dart';
+        files[providerPath] = _formatOrThrow(
+          _renderRiverpodModule(
+            providerPath,
+            filePath,
+            riverpodDeclarations,
+            usesTypedData: typeContext.usesTypedData,
+          ),
+          providerPath,
+        );
+        riverpodPaths.add(providerPath.substring('riverpod/'.length));
+      }
+      if (riverpodMutationDeclarations.isNotEmpty) {
+        final mutationPath =
+            isRoot
+                ? 'riverpod/mutation_root.dart'
+                : 'riverpod/mutations/${node.pathSegments.join('/')}.dart';
+        files[mutationPath] = _formatOrThrow(
+          _renderRiverpodModule(
+            mutationPath,
+            filePath,
+            riverpodMutationDeclarations,
+            usesTypedData: typeContext.usesTypedData,
+            mutations: true,
+          ),
+          mutationPath,
+        );
+        riverpodMutationPaths.add(mutationPath.substring('riverpod/'.length));
+      }
       if (generateFlutterWidgets &&
           node.functions.any(
             (function) =>
@@ -142,6 +195,33 @@ class DartGenerator {
         '$generatedFileHeader\n$generatedFileIgnores\n\n'
             '${widgetPaths.map((file) => "export '$file';").join('\n')}\n',
         'widgets.dart',
+      );
+    }
+
+    if (generateRiverpod) {
+      files['riverpod/bindings.dart'] = _formatOrThrow(
+        _renderRiverpodBindings(),
+        'riverpod/bindings.dart',
+      );
+      files['riverpod/providers.dart'] = _formatOrThrow(
+        '$generatedFileHeader\n$generatedFileIgnores\n\n'
+            "export '$_riverpodImport' show ConvexLiveQuerySnapshot, "
+            "convexClientProvider;\n"
+            "export 'bindings.dart' show convexApiProvider, "
+            "PaginatedQueryController, PaginatedQueryProvider;\n"
+            '${riverpodPaths.map((file) => "export '$file';").join('\n')}\n',
+        'riverpod/providers.dart',
+      );
+    }
+    if (generateRiverpodMutations) {
+      files['riverpod/mutations.dart'] = _formatOrThrow(
+        '$generatedFileHeader\n$generatedFileIgnores\n\n'
+            "export '$_riverpodImport' show convexClientProvider, "
+            "ConvexMutationMode, ConvexMutationState, "
+            "MutationResultDecodeException, MutationCancelledException, "
+            "MutationSupersededException;\n"
+            '${riverpodMutationPaths.map((file) => "export '$file';").join('\n')}\n',
+        'riverpod/mutations.dart',
       );
     }
 
@@ -228,6 +308,7 @@ class DartGenerator {
   }
 
   void _validateGeneratedMembers(_ModuleNode root) {
+    final riverpodNames = <String, String>{};
     for (final node in _flattenNodes(root)) {
       final members = <String, String>{};
       final className = _naming.moduleClassName(node.pathSegments);
@@ -259,15 +340,14 @@ class DartGenerator {
             'typed mutation reference for "${function.identifier}"',
           );
         }
-        if (function.functionType == 'Query' &&
-            _detectPagination(function) == null) {
+        final pagination = _detectPagination(function);
+        if (function.functionType == 'Query' && pagination == null) {
           addMember(
             '${methodName}Query',
             'typed query reference for "${function.identifier}"',
           );
         }
-        if (function.functionType == 'Query' &&
-            _detectPagination(function) != null) {
+        if (pagination != null) {
           addMember(
             '${methodName}PaginatedQuery',
             'typed paginated query reference for "${function.identifier}"',
@@ -275,12 +355,34 @@ class DartGenerator {
         }
         // Paginated queries emit a single wrapper method, no Subscribe
         // helper; reserving one would reject names that never collide.
-        if (function.functionType == 'Query' &&
-            _detectPagination(function) == null) {
+        if (function.functionType == 'Query' && pagination == null) {
           addMember(
             '${methodName}Subscribe',
             'subscription helper for "${function.identifier}"',
           );
+        }
+        final riverpodName = switch (function.functionType) {
+          'Query' when generateRiverpod => _riverpodProviderName(
+            node,
+            methodName,
+            paginated: pagination != null,
+          ),
+          'Mutation' when generateRiverpodMutations => _riverpodMutationName(
+            node,
+            methodName,
+          ),
+          _ => null,
+        };
+        if (riverpodName case final name?) {
+          final existing = riverpodNames[name];
+          if (existing != null) {
+            throw NamingException(
+              'Generated Riverpod provider name collision: "$name" is used '
+              'by "$existing" and "${function.identifier}". Rename one of '
+              'the Convex functions or modules.',
+            );
+          }
+          riverpodNames[name] = function.identifier;
         }
       }
     }
@@ -397,6 +499,8 @@ class DartGenerator {
     _ModuleNode node, {
     required bool isRoot,
     required TypeRenderContext typeContext,
+    required List<String> riverpodDeclarations,
+    required List<String> riverpodMutationDeclarations,
   }) {
     final filePath = isRoot ? 'api.dart' : _moduleFilePath(node);
     final imports =
@@ -429,8 +533,14 @@ class DartGenerator {
 
     final rendered = [
       for (final function in node.functions)
-        _renderFunction(function, context: typeContext),
+        _renderFunction(function, node: node, context: typeContext),
     ];
+    riverpodDeclarations.addAll(
+      rendered.map((function) => function.riverpodProvider).nonNulls,
+    );
+    riverpodMutationDeclarations.addAll(
+      rendered.map((function) => function.riverpodMutation).nonNulls,
+    );
     final methods = [for (final function in rendered) function.methods];
 
     if (typeContext.usesTypedData) {
@@ -501,6 +611,7 @@ class DartGenerator {
 
   _RenderedFunction _renderFunction(
     FunctionSpec function, {
+    required _ModuleNode node,
     required TypeRenderContext context,
   }) {
     final pagination = _detectPagination(
@@ -508,7 +619,12 @@ class DartGenerator {
       onSkip: context.warnings.add,
     );
     if (pagination != null) {
-      return _renderPaginatedQuery(function, pagination, context: context);
+      return _renderPaginatedQuery(
+        function,
+        pagination,
+        node: node,
+        context: context,
+      );
     }
 
     final mapper = TypeMapper(naming: _naming);
@@ -714,7 +830,8 @@ class DartGenerator {
         ..writeln('    );');
     }
 
-    if (function.functionType == 'Mutation') {
+    String? riverpodMutation;
+    if (isMutation) {
       final mutationResultType =
           resultType.annotation == 'Null' ? 'void' : resultType.annotation;
       final referenceName = '${methodName}MutationReference';
@@ -736,13 +853,221 @@ class DartGenerator {
         ..writeln('      encode: (args) => $referenceEncodeExpression,')
         ..writeln('      decode: (raw) => ${resultType.decode('raw')},')
         ..writeln('    );');
+      if (generateRiverpodMutations) {
+        riverpodMutation = _renderRiverpodMutation(
+          node: node,
+          methodName: methodName,
+          argsType: referenceArgsType,
+          resultType: mutationResultType,
+          namedParameters: namedParameters,
+          positionalParameters: positionalParameters,
+          argNames: argNames,
+        );
+      }
     }
 
     return _RenderedFunction(
       methods: methodBuffer.toString(),
       helpers: helperBuffer.toString(),
+      riverpodMutation: riverpodMutation,
+      riverpodProvider:
+          generateRiverpod && function.functionType == 'Query'
+              ? _renderRiverpodProvider(
+                node: node,
+                methodName: methodName,
+                resultType: resultType.annotation,
+                signature: renderSignature(includeOptimistic: false),
+                namedArgs: positionalParameters.isEmpty ? argNames : const {},
+              )
+              : null,
     );
   }
+
+  String _riverpodProviderName(
+    _ModuleNode node,
+    String methodName, {
+    bool paginated = false,
+  }) => _naming.methodName(
+    '${node.pathSegments.isEmpty ? 'root' : node.pathSegments.join('_')}'
+    '_$methodName${paginated ? '_paginated' : ''}_query_provider',
+  );
+
+  String _riverpodMutationName(_ModuleNode node, String methodName) =>
+      _naming.methodName(
+        '${node.pathSegments.isEmpty ? 'root' : node.pathSegments.join('_')}'
+        '_${methodName}_mutation',
+      );
+
+  String _renderRiverpodMutation({
+    required _ModuleNode node,
+    required String methodName,
+    required String argsType,
+    required String resultType,
+    required List<String> namedParameters,
+    required List<String> positionalParameters,
+    required Set<String> argNames,
+  }) {
+    final name = _riverpodMutationName(node, methodName);
+    final binding = '${_naming.typeName(name)}Binding';
+    final hasPositionalArgs = positionalParameters.isNotEmpty;
+    final argType = argsType == 'NoArgs' ? r'support$.NoArgs' : argsType;
+    final arguments =
+        hasPositionalArgs
+            ? 'args'
+            : argNames.isEmpty
+            ? r'const support$.NoArgs()'
+            : '(${argNames.map((name) => '$name: $name').join(', ')})';
+    final signature =
+        hasPositionalArgs
+            ? ', [${positionalParameters.join(', ')}]'
+            : namedParameters.isEmpty
+            ? ''
+            : ', {${namedParameters.join(', ')}}';
+    return '''
+final _${name}Definition = support\$.ConvexMutationDefinition(${methodName}MutationReference);
+
+/// Tracks writes for one form or item. Keep the binding for the form's lifetime.
+/// Pass a stable key to share submission state across bindings.
+$binding $name({
+  Object? key,
+  support\$.ConvexMutationMode mode = support\$.ConvexMutationMode.single,
+  support\$.TypedOptimisticUpdate<$argType>? optimisticUpdate,
+}) => $binding._(
+  _${name}Definition.bind(
+    key ?? Object(),
+    mode: mode,
+    optimisticUpdate: optimisticUpdate,
+  ),
+);
+
+final class $binding {
+  const $binding._(this._delegate);
+
+  final support\$.ConvexMutationBinding<$argType, $resultType> _delegate;
+
+  support\$.ProviderListenable<support\$.MutationState<$resultType>> get state =>
+      _delegate.state;
+
+  Future<$resultType> run(support\$.MutationTarget target\$$signature) =>
+      _delegate.run(target\$, $arguments);
+}
+''';
+  }
+
+  String _renderRiverpodProvider({
+    required _ModuleNode node,
+    required String methodName,
+    required String resultType,
+    required String signature,
+    required Set<String> namedArgs,
+  }) {
+    final providerName = _riverpodProviderName(node, methodName);
+    final snapshotName =
+        '${providerName.substring(0, providerName.length - 'Provider'.length)}'
+        'SnapshotProvider';
+    final reference = '${methodName}QueryReference';
+    if (signature.isEmpty) {
+      return '''
+final _${providerName}Binding = support\$.liveQuery($reference);
+
+final $providerName = _${providerName}Binding.value;
+final $snapshotName = _${providerName}Binding.snapshot;
+''';
+    }
+    final arguments =
+        namedArgs.isEmpty
+            ? 'args'
+            : '(${namedArgs.map((name) => '$name: $name').join(', ')})';
+    return '''
+support\$.Provider<support\$.AsyncValue<$resultType>> $providerName($signature) =>
+    _${providerName}Family($arguments).value;
+
+support\$.StreamProvider<support\$.ConvexLiveQuerySnapshot<$resultType>>
+    $snapshotName($signature) => _${providerName}Family($arguments).snapshot;
+
+final _${providerName}Family = support\$.liveQueryFamily($reference);
+''';
+  }
+
+  String _renderRiverpodModule(
+    String filePath,
+    String modulePath,
+    List<String> declarations, {
+    required bool usesTypedData,
+    bool mutations = false,
+  }) {
+    final imports =
+        ImportManager()..add(
+          _naming.relativeImport(fromFile: filePath, targetFile: 'api.dart'),
+        );
+    if (modulePath != 'api.dart') {
+      imports.add(
+        _naming.relativeImport(fromFile: filePath, targetFile: modulePath),
+      );
+    }
+    if (usesTypedData) {
+      imports.add('dart:typed_data');
+    }
+    final supportImport =
+        mutations
+            ? _riverpodImport
+            : _naming.relativeImport(
+              fromFile: filePath,
+              targetFile: 'riverpod/bindings.dart',
+            );
+    return '''
+$generatedFileHeader
+$generatedFileIgnores
+
+${imports.render()}
+import '$supportImport' as support\$;
+
+${declarations.join('\n')}
+''';
+  }
+
+  String _renderRiverpodBindings() => '''
+$generatedFileHeader
+$generatedFileIgnores
+
+import ${dartSingleQuotedString(clientImport)};
+import '$_riverpodImport' as support;
+
+import '../api.dart';
+
+export '$_riverpodImport'
+    show AsyncValue, ConvexLiveQuerySnapshot, NoArgs, Provider, StreamProvider,
+        liveQuery, liveQueryFamily;
+
+/// The generated API for the application client.
+final convexApiProvider = support.Provider<ConvexApi>(
+  (ref) => ConvexApi(ref.watch(support.convexClientProvider)),
+);
+
+typedef PaginatedQueryProvider<T> =
+    support.PaginatedQueryProvider<TypedConvexPaginatedResult<T>>;
+
+typedef PaginatedQueryController<T> =
+    support.PaginatedQueryController<TypedConvexPaginatedResult<T>>;
+
+PaginatedQueryProvider<T> Function(Args, int) paginatedQueryFamily<Args, T>(
+  ConvexPaginatedQueryReference<Args, T> reference,
+) => support.paginatedQueryFamily(
+  reference,
+  wrap: (query, decode) {
+    final typed = TypedConvexPaginatedQuery(query, decode);
+    return (current: () => typed.current, stream: typed.stream);
+  },
+  status: (snapshot) => snapshot.status,
+  failure: (error, previous) => TypedConvexPaginatedResult(
+    items: previous?.items ?? const [],
+    status: ConvexPaginationStatus.error,
+    isDone: false,
+    error: error,
+    hasPendingWrites: previous?.hasPendingWrites ?? false,
+  ),
+);
+''';
 
   /// Detects whether [function] is a Convex paginated query and, if so, returns
   /// the page element type and the non-`paginationOpts` arguments.
@@ -823,6 +1148,7 @@ class DartGenerator {
   _RenderedFunction _renderPaginatedQuery(
     FunctionSpec function,
     _PaginationInfo info, {
+    required _ModuleNode node,
     required TypeRenderContext context,
   }) {
     final mapper = TypeMapper(naming: _naming);
@@ -927,7 +1253,42 @@ final ConvexPaginatedQueryReference<$referenceArgsType, $elementAnnotation> $ref
   decodeItem: (raw) => $elementDecode,
 );
 ''';
-    return _RenderedFunction(methods: methodBuffer.toString(), helpers: helper);
+    return _RenderedFunction(
+      methods: methodBuffer.toString(),
+      helpers: helper,
+      riverpodProvider:
+          generateRiverpod
+              ? _renderRiverpodPaginatedProvider(
+                node: node,
+                methodName: methodName,
+                itemType: elementAnnotation,
+                signature: signature,
+                argumentNames: fieldNames.values,
+                referenceName: referenceName,
+              )
+              : null,
+    );
+  }
+
+  String _renderRiverpodPaginatedProvider({
+    required _ModuleNode node,
+    required String methodName,
+    required String itemType,
+    required String signature,
+    required Iterable<String> argumentNames,
+    required String referenceName,
+  }) {
+    final name = _riverpodProviderName(node, methodName, paginated: true);
+    final args =
+        argumentNames.isEmpty
+            ? r'const support$.NoArgs()'
+            : '(${argumentNames.map((name) => '$name: $name').join(', ')})';
+    return '''
+support\$.PaginatedQueryProvider<$itemType> $name({$signature}) =>
+    _${name}Family($args, pageSize);
+
+final _${name}Family = support\$.paginatedQueryFamily($referenceName);
+''';
   }
 
   String _buildSchemaFile(Map<String, String> tableIdClassNames) {
@@ -964,7 +1325,7 @@ $generatedFileIgnores
 import 'dart:async';
 import 'dart:typed_data';
 
-import '$clientImport';
+import '$clientImport';${generateRiverpod ? "\nimport '$_riverpodImport' as riverpod;" : ''}
 
 abstract class ConvexTableId {
   const ConvexTableId(this.value);
@@ -1145,7 +1506,7 @@ class TypedConvexSubscription<T> {
   }
 }
 
-class TypedConvexPaginatedResult<T> {
+class TypedConvexPaginatedResult<T>${generateRiverpod ? ' implements riverpod.PaginatedQueryState' : ''} {
   const TypedConvexPaginatedResult({
     required this.items,
     required this.status,
@@ -1797,7 +2158,14 @@ class _PaginationInfo {
 }
 
 class _RenderedFunction {
-  const _RenderedFunction({required this.methods, required this.helpers});
+  const _RenderedFunction({
+    required this.methods,
+    required this.helpers,
+    this.riverpodProvider,
+    this.riverpodMutation,
+  });
   final String methods;
   final String helpers;
+  final String? riverpodProvider;
+  final String? riverpodMutation;
 }

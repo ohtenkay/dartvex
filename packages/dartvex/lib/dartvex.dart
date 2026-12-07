@@ -75,7 +75,6 @@ export 'src/typed_optimistic_update.dart'
     show
         TypedOptimisticLocalStore,
         TypedOptimisticQueryEntry,
-        OptimisticMutationContext,
         TypedOptimisticUpdate,
         bindTypedOptimisticUpdate;
 export 'src/values/json_codec.dart'
