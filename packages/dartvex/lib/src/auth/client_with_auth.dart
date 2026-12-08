@@ -38,7 +38,10 @@ final class _AuthFlowBinding {
 
 /// Wraps a [ConvexClient] with auth-provider-driven login and token refresh.
 class ConvexClientWithAuth<TUser>
-    implements ConvexAuthClient<TUser>, ConvexFunctionCaller, DartvexLogSource {
+    implements
+        ConvexAuthClient<TUser>,
+        ConvexOptimisticMutationClient,
+        DartvexLogSource {
   /// Creates an authenticated client wrapper.
   ConvexClientWithAuth({
     required ConvexClient client,
@@ -239,6 +242,13 @@ class ConvexClientWithAuth<TUser>
       _emitAuthState(AuthUnauthenticated<TUser>());
     }
   }
+
+  @override
+  int get queryIdentityGeneration => _client.queryIdentityGeneration;
+
+  @override
+  OptimisticUpdateHandle createOptimisticUpdate(OptimisticUpdate update) =>
+      _client.createOptimisticUpdate(update);
 
   @override
 

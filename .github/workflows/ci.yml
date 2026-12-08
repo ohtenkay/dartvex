@@ -87,7 +87,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        package: [dartvex, dartvex_codegen, dartvex_local, dartvex_auth_better, dartvex_auth2_convex]
+        package: [dartvex, dartvex_codegen, dartvex_local, dartvex_auth_better, dartvex_auth2_convex, dartvex_riverpod]
     steps:
       - uses: actions/checkout@v7
       - uses: dart-lang/setup-dart@v1

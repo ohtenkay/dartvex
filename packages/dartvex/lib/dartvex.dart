@@ -13,6 +13,7 @@ export 'src/client.dart'
         ConnectionStatus,
         ConvexClient,
         ConvexFunctionCaller,
+        ConvexOptimisticMutationClient,
         ConvexSubscription,
         QueryError,
         QueryLoading,
