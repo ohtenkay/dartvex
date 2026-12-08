@@ -15,6 +15,7 @@ enum ConvexMutationMode {
   concurrent,
 
   /// Keeps one write in flight and coalesces unsent replacement writes.
+  /// Queued writes can finish after listeners stop watching the mutation.
   latest,
 }
 
@@ -31,8 +32,7 @@ final class ConvexMutationDefinition<Args, Result> {
         (_) => _LatestMutation(_reference.name),
       );
 
-  /// Creates a binding for one form or item. Watch its state while using
-  /// [ConvexMutationMode.latest] so the queue follows the form's lifecycle.
+  /// Creates a binding for one form or item.
   ConvexMutationBinding<Args, Result> bind(
     Object key, {
     ConvexMutationMode mode = ConvexMutationMode.single,
@@ -42,18 +42,24 @@ final class ConvexMutationDefinition<Args, Result> {
       final provider = _latest(key);
       return ConvexMutationBinding._(provider, (target, args) async {
         final container = target.container;
-        // Reading the state surfaces initialization errors before using the queue.
-        container.read(provider);
-        final session = container.read(provider.notifier);
-        return _runMutation(
-          target,
-          session.mutation,
-          _reference,
-          args,
-          single: false,
-          optimisticUpdate: optimisticUpdate,
-          latest: session.queue,
-        );
+        // The queue must outlive any widget waiting for this submission.
+        final subscription = container.listen(provider, (_, _) {});
+        try {
+          // Surface initialization errors before accessing the queue.
+          subscription.read();
+          final session = container.read(provider.notifier);
+          return await _runMutation(
+            container,
+            session.mutation,
+            _reference,
+            args,
+            single: false,
+            optimisticUpdate: optimisticUpdate,
+            latest: session.queue,
+          );
+        } finally {
+          subscription.close();
+        }
       });
     }
 
@@ -90,7 +96,6 @@ final class _LatestMutation<Result> extends Notifier<MutationState<Result>> {
     }
     final activeQueue = queue = LatestMutationQueue<Result>(client);
     mutation = Mutation<Result>(label: label);
-    // Riverpod also calls onCancel when a mounted form goes offscreen.
     ref.onDispose(activeQueue.dispose);
     ref.listen(mutation, (_, next) => state = next);
     return ref.read(mutation);
