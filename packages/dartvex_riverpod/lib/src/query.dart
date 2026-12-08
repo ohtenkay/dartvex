@@ -6,7 +6,8 @@ import 'package:riverpod/riverpod.dart';
 
 import 'client.dart';
 
-/// A provider that owns a Convex subscription. Invalidate it to retry.
+/// A provider that owns a Convex subscription. Unexpected closure emits an
+/// [AsyncError]. Invalidate the provider to retry.
 typedef LiveQueryProvider<T> =
     NotifierProvider<Notifier<AsyncValue<T>>, AsyncValue<T>>;
 
@@ -44,41 +45,26 @@ liveQueryFamilyWithMetadata<Args, T>(ConvexQueryReference<Args, T> query) =>
       query,
       (value, event) =>
           (value: value, hasPendingWrites: event.hasPendingWrites),
-      reportClosure: true,
     );
 
 LiveQueryProvider<R> Function(Args) _liveQueryFamily<Args, T, R>(
   ConvexQueryReference<Args, T> query,
-  R Function(T, QuerySuccess) project, {
-  bool reportClosure = false,
-}) {
+  R Function(T, QuerySuccess) project,
+) {
   final family = NotifierProvider.autoDispose
       .family<_LiveQuery<T, R>, AsyncValue<R>, QueryArgs>(
-        (key) => _LiveQuery(
-          query.name,
-          key.decode(),
-          query.decode,
-          project,
-          reportClosure: reportClosure,
-        ),
+        (key) => _LiveQuery(query.name, key.decode(), query.decode, project),
       );
   return (args) => family(QueryArgs(query.encode(args)));
 }
 
 final class _LiveQuery<T, R> extends Notifier<AsyncValue<R>> {
-  _LiveQuery(
-    this._name,
-    this._args,
-    this._decode,
-    this._project, {
-    this._reportClosure = false,
-  });
+  _LiveQuery(this._name, this._args, this._decode, this._project);
 
   final String _name;
   final Map<String, dynamic> _args;
   final T Function(dynamic) _decode;
   final R Function(T, QuerySuccess) _project;
-  final bool _reportClosure;
 
   @override
   AsyncValue<R> build() {
@@ -99,16 +85,14 @@ final class _LiveQuery<T, R> extends Notifier<AsyncValue<R>> {
         onError: (Object error, StackTrace stackTrace) {
           if (queryRef.mounted) state = AsyncError(error, stackTrace);
         },
-        onDone: _reportClosure
-            ? () {
-                if (queryRef.mounted) {
-                  state = AsyncError(
-                    ConvexException('Live query subscription closed: $_name'),
-                    StackTrace.current,
-                  );
-                }
-              }
-            : null,
+        onDone: () {
+          if (queryRef.mounted && !state.hasError) {
+            state = AsyncError(
+              ConvexException('Live query subscription closed: $_name'),
+              StackTrace.current,
+            );
+          }
+        },
       );
       return const AsyncLoading();
     } on Object catch (error, stackTrace) {

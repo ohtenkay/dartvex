@@ -72,13 +72,45 @@ void main() {
     },
   );
 
-  test('the value-only provider retains its data on closure', () async {
-    final listener = container.listen(liveQuery(_query), (_, _) {});
+  test('the value-only provider can retry a closed subscription', () async {
+    final provider = liveQuery(_query);
+    final listener = container.listen(provider, (_, _) {});
     final events = client.streams.single;
     events.add(const QuerySuccess(42));
+    await Future<void>.delayed(Duration.zero);
+    expect(listener.read(), const AsyncData(42));
     await events.close();
 
-    expect(listener.read(), const AsyncData(42));
+    expect(
+      listener.read().error,
+      isA<ConvexException>().having(
+        (error) => error.message,
+        'message',
+        'Live query subscription closed: counter:get',
+      ),
+    );
+
+    container.invalidate(provider);
+    expect(listener.read(), isA<AsyncLoading<int>>());
+    client.streams.last.add(const QuerySuccess(43));
+    await Future<void>.delayed(Duration.zero);
+    expect(listener.read(), const AsyncData(43));
+  });
+
+  test('closure preserves a specific query error', () async {
+    final listener = container.listen(liveQuery(_query), (_, _) {});
+    final events = client.streams.single;
+    events.add(const QueryError('Specific query failure'));
+    await events.close();
+
+    expect(
+      listener.read().error,
+      isA<ConvexException>().having(
+        (error) => error.message,
+        'message',
+        'Specific query failure',
+      ),
+    );
   });
 }
 
