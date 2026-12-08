@@ -11,7 +11,7 @@ final class MutationSupersededException implements Exception {
   String toString() => 'Mutation invocation superseded by a newer value.';
 }
 
-/// The form or auth identity owning this queued write was released.
+/// The client, provider container, or auth identity for this write changed or was released.
 final class MutationCancelledException implements Exception {
   const MutationCancelledException();
 

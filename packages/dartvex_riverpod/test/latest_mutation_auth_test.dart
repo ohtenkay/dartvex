@@ -34,7 +34,6 @@ void main() {
       authClient.dispose();
       await transport.close();
     });
-    container.listen(mutation.state, (_, _) {});
   });
 
   test(
@@ -58,6 +57,22 @@ void main() {
       expect(await latest, 3);
     },
   );
+
+  test('sends a queued write after the last UI listener closes', () async {
+    final listener = container.listen(mutation.state, (_, _) {});
+    final first = mutation.run(container, 1);
+    final latest = expectLater(mutation.run(container, 2), completion(2));
+
+    listener.close();
+    await container.pump();
+    expect(transport.sentValues, [1]);
+
+    transport.responses.removeAt(0).complete(1);
+    expect(await first, 1);
+    expect(transport.sentValues, [1, 2]);
+    transport.responses.removeAt(0).complete(2);
+    await latest;
+  });
 
   test('drops an unsent write when the auth identity changes', () async {
     final first = mutation.run(container, 1);
