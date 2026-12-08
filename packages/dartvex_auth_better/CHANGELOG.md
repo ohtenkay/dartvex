@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.3] - 2026-12-08
+
+### Added
+
+- `BetterAuthClient.changePassword()` lets signed-in users change their password.
+  With `revokeOtherSessions: true` it returns the replacement
+  `BetterAuthSession`, ready for `ConvexBetterAuthProvider.adoptSession()`.
+
 ## [0.4.2] - 2026-11-20
 
 ### Changed

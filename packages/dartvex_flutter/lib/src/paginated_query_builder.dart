@@ -43,8 +43,8 @@ typedef PaginatedQueryWidgetBuilder<T> =
 ///
 /// [error] is the server or transport error of the failing page, or a
 /// [ConvexDecodeException] when an item could not be decoded. [items] are the
-/// items decoded before the failure, and [retry] restarts the query from the
-/// first page.
+/// items decoded before the failure. [retry] restarts from the first page
+/// while the same query is still in an error state.
 typedef PaginatedQueryErrorWidgetBuilder<T> =
     Widget Function(
       BuildContext context,

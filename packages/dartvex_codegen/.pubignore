@@ -1,5 +1,6 @@
-.dart_tool/
-pubspec.lock
+build/
+coverage/
+*.iml
 pubspec_overrides.yaml
-test/
-tool/
+/test/
+/tool/
