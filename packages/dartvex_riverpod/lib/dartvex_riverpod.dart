@@ -11,4 +11,11 @@ export 'src/latest_mutation.dart'
     show MutationCancelledException, MutationSupersededException;
 export 'src/mutation.dart';
 export 'src/pagination.dart';
-export 'src/query.dart' show LiveQueryProvider, liveQuery, liveQueryFamily;
+export 'src/query.dart'
+    show
+        LiveQueryProvider,
+        LiveQueryResult,
+        liveQuery,
+        liveQueryFamily,
+        liveQueryFamilyWithMetadata,
+        liveQueryWithMetadata;

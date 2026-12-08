@@ -10,54 +10,113 @@ import 'client.dart';
 typedef LiveQueryProvider<T> =
     NotifierProvider<Notifier<AsyncValue<T>>, AsyncValue<T>>;
 
+/// A decoded query result and whether optimistic writes affect it.
+typedef LiveQueryResult<T> = ({T value, bool hasPendingWrites});
+
 /// Creates a live provider for a query without arguments.
 LiveQueryProvider<T> liveQuery<T>(ConvexQueryReference<NoArgs, T> query) =>
     NotifierProvider.autoDispose(
-      () => _LiveQuery(query.name, query.encode(const NoArgs()), query.decode),
+      () => _LiveQuery(
+        query.name,
+        query.encode(const NoArgs()),
+        query.decode,
+        (value, _) => value,
+      ),
     );
 
 /// Creates live providers keyed by the encoded Convex arguments.
 LiveQueryProvider<T> Function(Args) liveQueryFamily<Args, T>(
   ConvexQueryReference<Args, T> query,
-) {
+) => _liveQueryFamily(query, (value, _) => value);
+
+/// Creates a live provider that reports pending writes and unexpected closure.
+LiveQueryProvider<LiveQueryResult<T>> liveQueryWithMetadata<T>(
+  ConvexQueryReference<NoArgs, T> query,
+) => liveQueryFamilyWithMetadata(query)(const NoArgs());
+
+/// Creates live providers keyed by the encoded Convex arguments.
+///
+/// Successes include pending-write status. Unexpected subscription closure emits
+/// an [AsyncError]. Invalidate the provider to start a new subscription.
+LiveQueryProvider<LiveQueryResult<T>> Function(Args)
+liveQueryFamilyWithMetadata<Args, T>(ConvexQueryReference<Args, T> query) =>
+    _liveQueryFamily(
+      query,
+      (value, event) =>
+          (value: value, hasPendingWrites: event.hasPendingWrites),
+      reportClosure: true,
+    );
+
+LiveQueryProvider<R> Function(Args) _liveQueryFamily<Args, T, R>(
+  ConvexQueryReference<Args, T> query,
+  R Function(T, QuerySuccess) project, {
+  bool reportClosure = false,
+}) {
   final family = NotifierProvider.autoDispose
-      .family<_LiveQuery<T>, AsyncValue<T>, QueryArgs>(
-        (key) => _LiveQuery(query.name, key.decode(), query.decode),
+      .family<_LiveQuery<T, R>, AsyncValue<R>, QueryArgs>(
+        (key) => _LiveQuery(
+          query.name,
+          key.decode(),
+          query.decode,
+          project,
+          reportClosure: reportClosure,
+        ),
       );
   return (args) => family(QueryArgs(query.encode(args)));
 }
 
-final class _LiveQuery<T> extends Notifier<AsyncValue<T>> {
-  _LiveQuery(this._name, this._args, this._decode);
+final class _LiveQuery<T, R> extends Notifier<AsyncValue<R>> {
+  _LiveQuery(
+    this._name,
+    this._args,
+    this._decode,
+    this._project, {
+    this._reportClosure = false,
+  });
 
   final String _name;
   final Map<String, dynamic> _args;
   final T Function(dynamic) _decode;
+  final R Function(T, QuerySuccess) _project;
+  final bool _reportClosure;
 
   @override
-  AsyncValue<T> build() {
+  AsyncValue<R> build() {
     final queryRef = ref;
     try {
       final subscription = queryRef
           .watch(convexClientProvider)
           .subscribe(_name, _args);
-      queryRef.onDispose(subscription.cancel);
-      final listener = subscription.stream.listen(
+      StreamSubscription<QueryResult>? listener;
+      queryRef.onDispose(() {
+        unawaited(listener?.cancel());
+        subscription.cancel();
+      });
+      listener = subscription.stream.listen(
         (event) {
           if (queryRef.mounted) state = _decodeEvent(event);
         },
         onError: (Object error, StackTrace stackTrace) {
           if (queryRef.mounted) state = AsyncError(error, stackTrace);
         },
+        onDone: _reportClosure
+            ? () {
+                if (queryRef.mounted) {
+                  state = AsyncError(
+                    ConvexException('Live query subscription closed: $_name'),
+                    StackTrace.current,
+                  );
+                }
+              }
+            : null,
       );
-      queryRef.onDispose(() => unawaited(listener.cancel()));
       return const AsyncLoading();
     } on Object catch (error, stackTrace) {
       return AsyncError(error, stackTrace);
     }
   }
 
-  AsyncValue<T> _decodeEvent(QueryResult event) {
+  AsyncValue<R> _decodeEvent(QueryResult event) {
     switch (event) {
       case QueryLoading():
         return const AsyncLoading();
@@ -66,15 +125,15 @@ final class _LiveQuery<T> extends Notifier<AsyncValue<T>> {
           ConvexException(message, data: data, logLines: logLines),
           StackTrace.empty,
         );
-      case QuerySuccess(:final value, :final logLines):
+      case final QuerySuccess success:
         try {
-          return AsyncData(_decode(value));
+          return AsyncData(_project(_decode(success.value), success));
         } on Object catch (error, stackTrace) {
           return AsyncError(
             ConvexException(
               'Failed to decode $_name result: $error',
               data: error,
-              logLines: logLines,
+              logLines: success.logLines,
             ),
             stackTrace,
           );
