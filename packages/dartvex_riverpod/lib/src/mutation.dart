@@ -82,9 +82,10 @@ final class _LatestMutation<Result> extends Notifier<MutationState<Result>> {
   @override
   MutationState<Result> build() {
     final client = ref.watch(convexClientProvider);
-    if (client is! convex.ConvexClient) {
+    if (client is! convex.ConvexOptimisticMutationClient) {
       throw StateError(
-        'Latest mutations require a ConvexClient to manage optimistic updates.',
+        'Latest mutations require a client that supports replaceable '
+        'optimistic updates and tracks auth identity changes.',
       );
     }
     final activeQueue = queue = LatestMutationQueue<Result>(client);

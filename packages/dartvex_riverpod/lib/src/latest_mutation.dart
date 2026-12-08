@@ -23,7 +23,7 @@ final class MutationCancelledException implements Exception {
 final class LatestMutationQueue<Result> {
   LatestMutationQueue(this.client);
 
-  final convex.ConvexClient client;
+  final convex.ConvexOptimisticMutationClient client;
   _WriteBatch<Result>? _batch;
   bool _disposed = false;
 

@@ -348,8 +348,19 @@ abstract interface class ConvexFunctionCaller {
   });
 }
 
+/// A client that can manage optimistic updates for queued mutations.
+abstract interface class ConvexOptimisticMutationClient
+    implements ConvexFunctionCaller {
+  /// Changes when query state is invalidated for a new auth identity.
+  int get queryIdentityGeneration;
+
+  /// Applies a local optimistic layer that can be replaced before a queued
+  /// mutation is sent. Dispose it after server confirmation or abandonment.
+  OptimisticUpdateHandle createOptimisticUpdate(OptimisticUpdate update);
+}
+
 /// Main Dartvex client for communicating with a Convex deployment.
-class ConvexClient implements ConvexFunctionCaller, DartvexLogSource {
+class ConvexClient implements ConvexOptimisticMutationClient, DartvexLogSource {
   /// Creates a [ConvexClient] for [deploymentUrl].
   ///
   /// [onTransitionMetrics] receives transit-time and size metrics for each
@@ -1075,10 +1086,12 @@ class ConvexClient implements ConvexFunctionCaller, DartvexLogSource {
 
   /// Changes when query state is invalidated for a new auth identity.
   /// Queued client work can use this to avoid crossing identity boundaries.
+  @override
   int get queryIdentityGeneration => _baseClient.queryIdentityGeneration;
 
   /// Applies a local optimistic layer that can be replaced before a queued
   /// mutation is sent. Dispose it after server confirmation or abandonment.
+  @override
   OptimisticUpdateHandle createOptimisticUpdate(OptimisticUpdate update) {
     _assertNotDisposed();
     final identity = _baseClient.queryIdentityGeneration;
