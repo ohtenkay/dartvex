@@ -14,8 +14,8 @@ import 'better_auth_session.dart';
 /// restore and sign-out through the wrapper (`authedClient.login()`,
 /// `authedClient.loginFromCache()`, `authedClient.logout()`) so the Convex
 /// client and provider stay in sync. For social or magic-link sign-in, stage
-/// the externally created session with [adoptSession] and complete the restore
-/// through `authedClient.loginFromCache()`.
+/// the externally created session with [adoptSession] or [adoptSessionToken]
+/// and complete the restore through `authedClient.loginFromCache()`.
 ///
 /// ## Errors
 ///
@@ -56,11 +56,11 @@ class ConvexBetterAuthProvider implements AuthProvider<BetterAuthSession> {
   BetterAuthSession? _pendingLoginSession;
   String? _pendingLoginEmail;
 
-  /// Session handed over by [adoptSession], made current by the next
+  /// Session token handed over by [adoptSessionToken], made current by the next
   /// successful explicit [loginFromCache].
-  BetterAuthSession? _adoptedSession;
+  String? _adoptedSessionToken;
 
-  /// Whether [_adoptedSession] is a session this provider created, in
+  /// Whether [_adoptedSessionToken] belongs to a session this provider created, in
   /// [signIn] or [signUp], and the app then handed to [adoptSession]. The
   /// provider is still the one to sign it out when it is dropped before a
   /// restore installed it; a session the app obtained by itself is not.
@@ -184,8 +184,10 @@ class ConvexBetterAuthProvider implements AuthProvider<BetterAuthSession> {
     final isRefresh = Zone.current[#dartvex.authTokenRefresh] == true;
     // A session staged by adoptSession, signIn or signUp. A background
     // refresh never touches it: it keeps serving the current session.
-    final staged = isRefresh ? null : (_adoptedSession ?? _pendingLoginSession);
-    final sessionToken = staged?.sessionToken ?? _sessionToken;
+    final adoptedToken = isRefresh ? null : _adoptedSessionToken;
+    final stagedToken =
+        isRefresh ? null : (adoptedToken ?? _pendingLoginSession?.sessionToken);
+    final sessionToken = stagedToken ?? _sessionToken;
     // An explicit restore supersedes older work even when there is no token.
     final epoch = isRefresh ? null : ++_sessionEpoch;
     if (sessionToken == null) {
@@ -195,7 +197,7 @@ class ConvexBetterAuthProvider implements AuthProvider<BetterAuthSession> {
     // that session must survive the staged one being rejected.
     final current = _sessionToken;
     final replacesCurrent =
-        staged != null && current != null && current != sessionToken;
+        stagedToken != null && current != null && current != sessionToken;
     BetterAuthSession? refreshed;
     BetterAuthSessionExpiredException? rejection;
     try {
@@ -210,7 +212,7 @@ class ConvexBetterAuthProvider implements AuthProvider<BetterAuthSession> {
     // A restore of the current session, explicit or in the background, is
     // dropped when that session is no longer the current one.
     if ((epoch != null && epoch != _sessionEpoch) ||
-        (staged == null && _sessionToken != sessionToken)) {
+        (stagedToken == null && _sessionToken != sessionToken)) {
       throw const BetterAuthException(
         'Better Auth session changed while it was being restored; the stale '
         'result was discarded.',
@@ -221,7 +223,7 @@ class ConvexBetterAuthProvider implements AuthProvider<BetterAuthSession> {
       if (replacesCurrent) {
         // Only the staged session is gone; it never was the current one, so
         // this is not an AuthSessionEndedError.
-        final kind = identical(staged, _adoptedSession) ? 'adopted' : 'staged';
+        final kind = adoptedToken != null ? 'adopted' : 'staged';
         _clearAdoptedSession();
         _clearPendingLoginSession();
         throw BetterAuthException(
@@ -240,11 +242,10 @@ class ConvexBetterAuthProvider implements AuthProvider<BetterAuthSession> {
       }
       throw _SessionEndedStateError('Better Auth session expired.');
     }
-    if (staged != null) {
-      final adopted = identical(staged, _adoptedSession);
+    if (stagedToken != null) {
       _clearAdoptedSession();
       _clearPendingLoginSession();
-      if (adopted) {
+      if (adoptedToken != null) {
         email = null;
         password = null;
       }
@@ -277,7 +278,7 @@ class ConvexBetterAuthProvider implements AuthProvider<BetterAuthSession> {
     // At most one of the two exists: adoptSession takes over the session
     // staged for login(), and signIn / signUp drop an adopted one.
     final staged = _pendingLoginSession?.sessionToken ??
-        (_adoptedSessionIsOwn ? _adoptedSession?.sessionToken : null);
+        (_adoptedSessionIsOwn ? _adoptedSessionToken : null);
     _clearSession();
     email = null;
     password = null;
@@ -425,7 +426,7 @@ class ConvexBetterAuthProvider implements AuthProvider<BetterAuthSession> {
   /// have done before the app adopted it, unless it is the current session
   /// or [keep].
   void _discardAdoptedSession({String? keep}) {
-    final own = _adoptedSessionIsOwn ? _adoptedSession?.sessionToken : null;
+    final own = _adoptedSessionIsOwn ? _adoptedSessionToken : null;
     _clearAdoptedSession();
     if (own != null && own != _sessionToken && own != keep) {
       _signOutInBackground(own);
@@ -433,7 +434,7 @@ class ConvexBetterAuthProvider implements AuthProvider<BetterAuthSession> {
   }
 
   void _clearAdoptedSession() {
-    _adoptedSession = null;
+    _adoptedSessionToken = null;
     _adoptedSessionIsOwn = false;
   }
 
@@ -446,14 +447,20 @@ class ConvexBetterAuthProvider implements AuthProvider<BetterAuthSession> {
   /// Stages [session], obtained outside [login] (for example from
   /// [BetterAuthClient.verifyMagicLink]), to become the provider's session.
   ///
+  /// See [adoptSessionToken] for how to complete the restore.
+  void adoptSession(BetterAuthSession session) =>
+      adoptSessionToken(session.sessionToken);
+
+  /// Stages a Better Auth [sessionToken] from a custom sign-in flow.
+  ///
   /// Then call `authedClient.loginFromCache()` to authenticate the Convex
   /// client with it: the staged session becomes the current one (and
   /// [cachedSession]) only when that restore succeeds. Until then — and if
   /// the restore fails — the current session is kept, so background token
   /// refreshes keep serving it. After a transient failure the session stays
   /// staged and the next `loginFromCache()` retries it; a [login], [signIn],
-  /// [signUp], [logout] or another [adoptSession] discards it. Persist
-  /// `session.sessionToken` once the restore succeeds. Successful adoption
+  /// [signUp], [logout] or another adoption discards it. Persist
+  /// [sessionToken] once the restore succeeds. Successful adoption
   /// also clears saved email and password credentials.
   ///
   /// A discarded session is only forgotten, with one exception: the session
@@ -463,16 +470,18 @@ class ConvexBetterAuthProvider implements AuthProvider<BetterAuthSession> {
   ///
   /// Like [login], this supersedes a [login], [signUp] or explicit
   /// [loginFromCache] that is still in flight.
-  void adoptSession(BetterAuthSession session) {
+  void adoptSessionToken(String sessionToken) {
+    if (sessionToken.isEmpty) {
+      throw ArgumentError('The Better Auth session token must not be empty.');
+    }
     _sessionEpoch++;
     // The app may adopt the very session signIn() or signUp() returned, or
     // adopt it again: it stays the provider's to sign out if dropped.
-    final token = session.sessionToken;
-    final own = _pendingLoginSession?.sessionToken == token ||
-        (_adoptedSessionIsOwn && _adoptedSession?.sessionToken == token);
-    _discardPendingLoginSession(keep: token);
-    _discardAdoptedSession(keep: token);
-    _adoptedSession = session;
+    final own = _pendingLoginSession?.sessionToken == sessionToken ||
+        (_adoptedSessionIsOwn && _adoptedSessionToken == sessionToken);
+    _discardPendingLoginSession(keep: sessionToken);
+    _discardAdoptedSession(keep: sessionToken);
+    _adoptedSessionToken = sessionToken;
     _adoptedSessionIsOwn = own;
   }
 

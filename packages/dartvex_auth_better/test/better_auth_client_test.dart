@@ -10,6 +10,77 @@ import 'package:http/testing.dart';
 import 'package:test/test.dart';
 
 void main() {
+  group('BetterAuthClient.deleteUser', () {
+    BetterAuthClient createClient(
+      Future<http.Response> Function(http.Request) handler,
+    ) =>
+        BetterAuthClient(
+          baseUrl: 'https://test-app.convex.cloud',
+          basePath: '/custom/auth',
+          httpClient: MockClient(handler),
+        );
+
+    test('deletes the authenticated account without a password', () async {
+      final client = createClient((request) async {
+        expect(request.url.path, '/custom/auth/delete-user');
+        expect(request.method, 'POST');
+        expect(request.headers['Authorization'], 'Bearer session-token');
+        expect(jsonDecode(request.body), isEmpty);
+        return http.Response('{"success":true,"message":"User deleted"}', 200);
+      });
+
+      expect(
+        await client.deleteUser(sessionToken: 'session-token'),
+        BetterAuthDeleteUserResult.deleted,
+      );
+    });
+
+    test('reports when Better Auth requires email verification', () async {
+      final client = createClient((request) async {
+        expect(jsonDecode(request.body), {
+          'password': 'current-password',
+          'callbackURL': '/goodbye',
+        });
+        return http.Response(
+          '{"success":true,"message":"Verification email sent"}',
+          200,
+        );
+      });
+
+      expect(
+        await client.deleteUser(
+          sessionToken: 'session-token',
+          password: 'current-password',
+          callbackUrl: '/goodbye',
+        ),
+        BetterAuthDeleteUserResult.verificationRequired,
+      );
+    });
+
+    test('preserves the reauthentication error code', () async {
+      final client = createClient((_) async => http.Response(
+            '{"code":"SESSION_EXPIRED","message":"Re-authenticate"}',
+            400,
+          ));
+
+      await expectLater(
+        client.deleteUser(sessionToken: 'session-token'),
+        throwsA(isA<BetterAuthException>()
+            .having((error) => error.code, 'code', 'SESSION_EXPIRED')),
+      );
+    });
+
+    test('rejects an unrecognized success response', () async {
+      final client =
+          createClient((_) async => http.Response('{"success":true}', 200));
+
+      await expectLater(
+        client.deleteUser(sessionToken: 'session-token'),
+        throwsA(isA<BetterAuthException>()),
+      );
+    });
+  });
+
   group('BetterAuthClient', () {
     const baseUrl = 'https://test-app.convex.cloud';
     // ignore: unused_local_variable

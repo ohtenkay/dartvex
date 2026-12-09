@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `ConvexBetterAuthProvider.adoptSessionToken()` stages a Better Auth session
+  token from a custom sign-in flow for the next `loginFromCache()`.
+- `BetterAuthClient.deleteUser()` requests account deletion and reports whether
+  Better Auth deleted the account or sent a verification email.
+
 ## [0.4.3] - 2026-12-08
 
 ### Added
