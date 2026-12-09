@@ -329,6 +329,40 @@ class BetterAuthClient {
     });
   }
 
+  /// Requests deletion of the user authenticated by [sessionToken].
+  ///
+  /// Better Auth may require a fresh session or the user's [password].
+  /// If the server sends a verification email, deletion happens after the
+  /// user follows its link. Pass [callbackUrl] to set the destination after
+  /// verification. This method leaves local authentication state alone.
+  ///
+  /// A transport failure can occur after Better Auth accepted the request.
+  Future<BetterAuthDeleteUserResult> deleteUser({
+    required String sessionToken,
+    String? password,
+    String? callbackUrl,
+  }) async {
+    const route = '/delete-user';
+    final response = await _post(
+      route,
+      {
+        if (password != null) 'password': password,
+        if (callbackUrl != null) 'callbackURL': callbackUrl,
+      },
+      bearerToken: sessionToken,
+    );
+    final body = _decodeObjectBody('$basePath$route', response);
+    return switch ((body['success'], body['message'])) {
+      (true, 'User deleted') => BetterAuthDeleteUserResult.deleted,
+      (true, 'Verification email sent') =>
+        BetterAuthDeleteUserResult.verificationRequired,
+      _ => throw BetterAuthException(
+          'Better Auth returned an unexpected account deletion response '
+          '($basePath$route).',
+        ),
+    };
+  }
+
   /// Changes the password of an authenticated user.
   ///
   /// Pass the Better Auth session token as [sessionToken]. Existing sessions
@@ -1081,4 +1115,13 @@ class BetterAuthClient {
   ) {
     return _requireObject(path, response, _decodeJsonBody(path, response));
   }
+}
+
+/// The outcome of a [BetterAuthClient.deleteUser] request.
+enum BetterAuthDeleteUserResult {
+  /// The account and its sessions were deleted.
+  deleted,
+
+  /// Better Auth sent a verification email. The account still exists.
+  verificationRequired,
 }

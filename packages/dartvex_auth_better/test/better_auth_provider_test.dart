@@ -1355,20 +1355,14 @@ void main() {
       });
 
       test(
-          'adoptSession stages the session until an explicit loginFromCache '
+          'adoptSessionToken stages the token until an explicit loginFromCache '
           'restores it', () async {
         final setup = gatedMock();
         final provider = await signedInAsA(setup.mock);
-        const adopted = BetterAuthSession(
-          token: 'jwt_magic',
-          sessionToken: 'ses_b',
-          userId: 'b',
-          email: 'b',
-        );
         provider
           ..email = 'a'
           ..password = 'previous-password'
-          ..adoptSession(adopted);
+          ..adoptSessionToken('ses_b');
         expect(provider.cachedSession?.sessionToken, 'ses_a');
 
         setup.getSessionStatus['ses_b'] = 503;
