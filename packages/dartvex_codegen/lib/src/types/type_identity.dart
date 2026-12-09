@@ -73,3 +73,19 @@ Object? _canonicalValue(Object? value) {
   }
   return value;
 }
+
+/// Returns the leaf validators in a potentially nested union.
+List<ConvexType> flattenUnionMembers(List<ConvexType> members) {
+  if (!members.any((member) => member is ConvexUnionType)) return members;
+  return [
+    for (final member in members)
+      if (member is ConvexUnionType)
+        ...flattenUnionMembers(member.value)
+      else
+        member,
+  ];
+}
+
+/// Whether this validator is a union member that only accepts null.
+bool isNullUnionMember(ConvexType type) =>
+    type is ConvexNullType || (type is ConvexLiteralType && type.value == null);

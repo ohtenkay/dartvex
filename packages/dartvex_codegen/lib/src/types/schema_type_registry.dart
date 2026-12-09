@@ -38,9 +38,11 @@ class SchemaTypeRegistry {
     required Map<String, SharedSchemaType> byFieldAndIdentity,
     required Map<String, List<SharedSchemaType>> byIdentity,
     required Map<String, SharedSchemaType> documentsByIdentity,
+    required Map<String, Map<String, String>> variantNames,
   }) : _byFieldAndIdentity = byFieldAndIdentity,
        _byIdentity = byIdentity,
-       _documentsByIdentity = documentsByIdentity;
+       _documentsByIdentity = documentsByIdentity,
+       _variantNames = variantNames;
 
   /// Builds a registry from table documents and nested union fields in [schema].
   factory SchemaTypeRegistry.fromSchema(
@@ -48,65 +50,35 @@ class SchemaTypeRegistry {
     required String discriminator,
     Naming naming = const Naming(),
   }) {
-    final byField = <String, SharedSchemaType>{};
+    final byFieldAndIdentity = <String, SharedSchemaType>{};
     final unionsByIdentity = <String, SharedSchemaType>{};
-    final subtypeOwners = <String, String>{};
     final documents = <SharedSchemaType>[];
 
     void register(String fieldName, ConvexType type, String schemaPath) {
-      final candidate = switch (type) {
-        ConvexUnionType(:final value) => ConvexUnionType(
-          value.where((member) => !_isNullMember(member)).toList(),
-        ),
-        _ => type,
-      };
+      final candidate = _withoutNull(type);
       final union = inspectDiscriminatedUnion(
         candidate,
         discriminator: discriminator,
         naming: naming,
       );
-      if (union == null) {
-        return;
-      }
-      final identity = convexTypeIdentity(type);
-      final existing = byField[fieldName];
-      if (existing != null) {
-        if (convexTypeIdentity(existing.type) != identity) {
-          throw SchemaTypeRegistryException(
-            'Schema field "$fieldName" defines incompatible discriminated '
-            'unions at ${[...existing.paths, schemaPath].join(', ')}.',
-          );
-        }
-        existing.paths.add(schemaPath);
-        return;
-      }
+      if (union == null) return;
 
+      final identity = convexTypeIdentity(candidate);
       final shared = unionsByIdentity[identity];
       if (shared != null) {
         shared.paths.add(schemaPath);
-        byField[fieldName] = shared;
+        byFieldAndIdentity[_fieldIdentity(fieldName, identity)] = shared;
         return;
       }
 
       final name = naming.typeName(fieldName);
-      for (final member in union.members) {
-        final owner = subtypeOwners[member.className];
-        if (owner != null && owner != name) {
-          throw SchemaTypeRegistryException(
-            'Generated subtype "${member.className}" is used by both '
-            '"$owner" and "$name". Discriminator subclass names are '
-            'global in generated types.dart.',
-          );
-        }
-        subtypeOwners[member.className] = name;
-      }
       final sharedType = SharedSchemaType(
         name: name,
         fieldName: fieldName,
-        type: type,
+        type: candidate,
         paths: <String>[schemaPath],
       );
-      byField[fieldName] = sharedType;
+      byFieldAndIdentity[_fieldIdentity(fieldName, identity)] = sharedType;
       unionsByIdentity[identity] = sharedType;
     }
 
@@ -116,8 +88,8 @@ class SchemaTypeRegistry {
       }
       switch (type) {
         case ConvexObjectType(:final value):
-          for (final entry in value.entries) {
-            visit(entry.value.fieldType, entry.key, '$path.${entry.key}');
+          for (final key in value.keys.toList()..sort()) {
+            visit(value[key]!.fieldType, key, '$path.$key');
           }
         case ConvexArrayType(:final value):
           visit(value, ownerField, '$path[]');
@@ -132,7 +104,10 @@ class SchemaTypeRegistry {
       }
     }
 
-    for (final table in schema.tables) {
+    final tables =
+        schema.tables.toList()
+          ..sort((left, right) => left.name.compareTo(right.name));
+    for (final table in tables) {
       final documentType = _documentType(table.documentType, table.name);
       if (documentType != null) {
         documents.add(
@@ -148,15 +123,63 @@ class SchemaTypeRegistry {
       visit(table.documentType, null, table.name);
     }
 
-    final types = <SharedSchemaType>[...unionsByIdentity.values, ...documents]
+    final nameCounts = <String, int>{};
+    for (final type in [...unionsByIdentity.values, ...documents]) {
+      nameCounts.update(type.name, (count) => count + 1, ifAbsent: () => 1);
+    }
+    // Ambiguous field names do not name a single schema type. The endpoint
+    // union registry gives these shapes their canonical generated names.
+    final namedUnions = unionsByIdentity.values.where(
+      (type) => nameCounts[type.name] == 1,
+    );
+    final types = <SharedSchemaType>[...namedUnions, ...documents]
       ..sort((left, right) => left.name.compareTo(right.name));
-    final byFieldAndIdentity = <String, SharedSchemaType>{};
-    for (final entry in byField.entries) {
-      byFieldAndIdentity[_fieldIdentity(
-            entry.key,
-            convexTypeIdentity(entry.value.type),
-          )] =
-          entry.value;
+    byFieldAndIdentity.removeWhere((key, type) => nameCounts[type.name] != 1);
+
+    final taggedTypes = {
+      for (final type in types)
+        if (inspectDiscriminatedUnion(
+              type.type,
+              discriminator: discriminator,
+              naming: naming,
+            )
+            case final union?)
+          type: union,
+    };
+    final variantCounts = <String, int>{};
+    for (final union in taggedTypes.values) {
+      for (final member in union.members) {
+        variantCounts.update(
+          member.className,
+          (count) => count + 1,
+          ifAbsent: () => 1,
+        );
+      }
+    }
+    final reservedNames = {for (final type in types) type.name};
+    final shortNames = {
+      for (final entry in variantCounts.entries)
+        if (entry.value == 1 && !reservedNames.contains(entry.key)) entry.key,
+    };
+    reservedNames.addAll(shortNames);
+    final variantNames = <String, Map<String, String>>{};
+    for (final entry in taggedTypes.entries) {
+      final names = <String, String>{};
+      for (final member in entry.value.members) {
+        final name = member.className;
+        if (shortNames.contains(name)) {
+          names[member.literal] = name;
+          continue;
+        }
+        final prefix = '${entry.key.name}$name';
+        var candidate = prefix;
+        var suffix = 2;
+        while (!reservedNames.add(candidate)) {
+          candidate = '$prefix${suffix++}';
+        }
+        names[member.literal] = candidate;
+      }
+      variantNames[convexTypeIdentity(entry.key.type)] = names;
     }
     final byIdentity = <String, List<SharedSchemaType>>{};
     for (final type in types) {
@@ -168,6 +191,7 @@ class SchemaTypeRegistry {
       types: types,
       byFieldAndIdentity: byFieldAndIdentity,
       byIdentity: byIdentity,
+      variantNames: variantNames,
       documentsByIdentity: {
         for (final document in documents)
           convexTypeIdentity(document.type): document,
@@ -181,19 +205,13 @@ class SchemaTypeRegistry {
   final Map<String, SharedSchemaType> _byFieldAndIdentity;
   final Map<String, List<SharedSchemaType>> _byIdentity;
   final Map<String, SharedSchemaType> _documentsByIdentity;
+  final Map<String, Map<String, String>> _variantNames;
 
   /// Resolves complete documents, then named or uniquely matching field unions.
   SharedSchemaType? resolve(ConvexType type, {String? fieldName}) {
-    final nonNull =
-        type is ConvexUnionType
-            ? type.value.where((member) => !_isNullMember(member)).toList()
-            : <ConvexType>[type];
-    final documentCandidate =
-        nonNull.length == 1 ? nonNull.single : ConvexUnionType(nonNull);
-    final document =
-        _documentsByIdentity[convexTypeIdentity(documentCandidate)];
+    final identity = convexTypeIdentity(_withoutNull(type));
+    final document = _documentsByIdentity[identity];
     if (document != null) return document;
-    final identity = convexTypeIdentity(type);
     if (fieldName != null) {
       final named = _byFieldAndIdentity[_fieldIdentity(fieldName, identity)];
       if (named != null) return named;
@@ -201,6 +219,10 @@ class SchemaTypeRegistry {
     final matches = _byIdentity[identity];
     return matches?.length == 1 ? matches!.single : null;
   }
+
+  /// Resolves a schema variant's shared Dart class name.
+  String? variantName(ConvexType type, String literal) =>
+      _variantNames[convexTypeIdentity(_withoutNull(type))]?[literal];
 
   static String _fieldIdentity(String fieldName, String identity) =>
       '$fieldName\u0000$identity';
@@ -227,8 +249,14 @@ ConvexType? _documentType(ConvexType type, String tableName) {
   return null;
 }
 
-bool _isNullMember(ConvexType type) =>
-    type is ConvexNullType || (type is ConvexLiteralType && type.value == null);
+ConvexType _withoutNull(ConvexType type) {
+  if (type is! ConvexUnionType) return type;
+  final members =
+      flattenUnionMembers(
+        type.value,
+      ).where((member) => !isNullUnionMember(member)).toList();
+  return members.length == 1 ? members.single : ConvexUnionType(members);
+}
 
 /// Raised when schema naming conventions produce incompatible shared types.
 class SchemaTypeRegistryException implements Exception {

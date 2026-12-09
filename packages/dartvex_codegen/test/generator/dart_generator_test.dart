@@ -28,6 +28,7 @@ void main() {
         'modules/messages.dart',
         'runtime.dart',
         'schema.dart',
+        'types.dart',
       ]);
       expect(output.warnings, hasLength(4));
       expect(output.warnings, anyElement(contains('Skipping HTTP action')));
@@ -519,6 +520,181 @@ void main() {
       }
     });
 
+    group('shared tagged unions', () {
+      final text = _availability(const ConvexStringType());
+      final number = _availability(const ConvexNumberType());
+      final optionalText = _availability(
+        const ConvexStringType(),
+        optionalPayload: true,
+      );
+      final reversedText = ConvexUnionType([
+        for (final member in text.value.reversed.cast<ConvexObjectType>())
+          ConvexObjectType(
+            Map.fromEntries(member.value.entries.toList().reversed),
+          ),
+      ]);
+      final first = _function(identifier: 'boards.ts:get', returns: text);
+      final standings = _function(
+        identifier: 'boards.ts:standings',
+        returns: number,
+        functionType: 'Query',
+      );
+      final reused = _function(
+        identifier: 'activity.ts:board',
+        returns: ConvexUnionType([reversedText, const ConvexNullType()]),
+        functionType: 'Query',
+      );
+      final optional = _function(
+        identifier: 'boards.ts:optional',
+        returns: optionalText,
+      );
+
+      GeneratedOutput generate(
+        List<BaseFunctionSpec> functions, {
+        SchemaSpec? schema,
+      }) => DartGenerator(schema: schema, generateRiverpod: true).generate(
+        FunctionsSpec(url: 'https://example.com', functions: functions),
+      );
+
+      String target(String source, String alias) =>
+          RegExp(
+            r'typedef ' + alias + r'\s*=\s*([A-Za-z0-9]+);',
+          ).firstMatch(source)![1]!;
+
+      test('names each use and shares identical shapes across modules', () {
+        final output = generate([first, standings, reused, optional]);
+        final boards = output.files['modules/boards.dart']!;
+        final activity = output.files['modules/activity.dart']!;
+        final generatorTypes = output.files['types.dart']!;
+        final getType = target(boards, 'GetTypeResult');
+        final standingsType = target(boards, 'StandingsResult');
+        final optionalType = target(boards, 'OptionalResult');
+
+        expect(target(activity, 'BoardResult'), getType);
+        expect(target(activity, 'BoardResultAvailable'), '${getType}Available');
+        expect(target(boards, 'GetTypeResultAvailable'), '${getType}Available');
+        expect(standingsType, isNot(getType));
+        expect(optionalType, isNot(getType));
+        expect(
+          RegExp('sealed class ').allMatches(generatorTypes),
+          hasLength(3),
+        );
+        expect(activity, contains('Future<BoardResult?> board('));
+        expect(
+          activity,
+          contains('ConvexQueryReference<NoArgs, BoardResult?>'),
+        );
+        expect(activity, contains('decode$getType'));
+        expect(boards, contains('encode$standingsType'));
+        expect(generatorTypes, contains("case 'unavailable':"));
+        expect(generatorTypes, contains("case 'available':"));
+        expect(
+          output.files['riverpod/queries/activity.dart'],
+          contains('liveQuery(boardQueryReference)'),
+        );
+      });
+
+      test(
+        'keeps names and output stable when other queries reuse a shape',
+        () {
+          final initial = generate([first, standings]);
+          final reordered = generate([reused, standings, first]);
+          final reshuffled = generate([first, reused, standings]);
+
+          expect(initial.files['types.dart'], reordered.files['types.dart']);
+          expect(
+            initial.files['modules/boards.dart'],
+            reordered.files['modules/boards.dart'],
+          );
+          expect(reordered.files, reshuffled.files);
+        },
+      );
+
+      test('reuses a named nullable schema union for a non-null query', () {
+        final schema = SchemaSpec(
+          tables: [
+            SchemaTableSpec(
+              name: 'board',
+              documentType: ConvexObjectType({
+                'boardAvailability': ConvexField(
+                  fieldType: ConvexUnionType([text, const ConvexNullType()]),
+                  optional: false,
+                ),
+              }),
+            ),
+          ],
+        );
+        final output = generate([first, reused], schema: schema);
+        final types = output.files['types.dart']!;
+        expect(types, contains('sealed class BoardAvailability'));
+        expect(types, contains('BoardAvailability? boardAvailability'));
+        expect(RegExp('sealed class ').allMatches(types), hasLength(1));
+        expect(
+          output.files['modules/boards.dart'],
+          contains('Future<BoardAvailability> getValue('),
+        );
+        expect(
+          output.files['modules/activity.dart'],
+          contains('Future<BoardAvailability?> board('),
+        );
+      });
+
+      test('keeps different schema unions with the same field name', () {
+        final schema = SchemaSpec(
+          tables: [
+            for (final (name, validator) in [('board', text), ('rank', number)])
+              SchemaTableSpec(
+                name: name,
+                documentType: ConvexObjectType({
+                  'availability': ConvexField(
+                    fieldType: validator,
+                    optional: false,
+                  ),
+                }),
+              ),
+          ],
+        );
+        final output = generate([first, standings], schema: schema);
+        final types = output.files['types.dart']!;
+        final boards = output.files['modules/boards.dart']!;
+        final textType = target(boards, 'GetTypeResult');
+        final numberType = target(boards, 'StandingsResult');
+        expect(textType, isNot(numberType));
+        expect(types, contains('typedef BoardDocument ='));
+        expect(types, contains('$textType availability'));
+        expect(types, contains('typedef RankDocument ='));
+        expect(types, contains('$numberType availability'));
+        expect(RegExp('sealed class ').allMatches(types), hasLength(2));
+      });
+
+      test('qualifies colliding variants of different named schema unions', () {
+        final schema = SchemaSpec(
+          tables: [
+            SchemaTableSpec(
+              name: 'board',
+              documentType: ConvexObjectType({
+                'titleAvailability': ConvexField(
+                  fieldType: text,
+                  optional: false,
+                ),
+                'rankAvailability': ConvexField(
+                  fieldType: number,
+                  optional: false,
+                ),
+              }),
+            ),
+          ],
+        );
+        final output = generate([first, standings], schema: schema);
+        final types = output.files['types.dart']!;
+        final boards = output.files['modules/boards.dart']!;
+        expect(types, contains('class TitleAvailabilityAvailable extends'));
+        expect(types, contains('class RankAvailabilityAvailable extends'));
+        expect(boards, contains('return TitleAvailabilityAvailable('));
+        expect(boards, contains('return RankAvailabilityAvailable('));
+      });
+    });
+
     test('deduplicates union nested types even when args map twice', () {
       // Function args are mapped once as an object and once per field, so
       // union case-name claims must be stable across both passes.
@@ -836,3 +1012,22 @@ FunctionSpec _function({
     visibility: const Visibility('public'),
   );
 }
+
+ConvexUnionType _availability(
+  ConvexType payload, {
+  bool optionalPayload = false,
+}) => ConvexUnionType([
+  ConvexObjectType({
+    'kind': const ConvexField(
+      fieldType: ConvexLiteralType('available'),
+      optional: false,
+    ),
+    'value': ConvexField(fieldType: payload, optional: optionalPayload),
+  }),
+  const ConvexObjectType({
+    'kind': ConvexField(
+      fieldType: ConvexLiteralType('unavailable'),
+      optional: false,
+    ),
+  }),
+]);

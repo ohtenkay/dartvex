@@ -4,6 +4,7 @@ import '../spec/function_spec.dart';
 import 'dart_type.dart';
 import 'discriminated_union.dart';
 import 'schema_type_registry.dart';
+import 'tagged_union_registry.dart';
 import 'type_identity.dart';
 import 'union_metadata.dart';
 
@@ -35,6 +36,8 @@ class TypeRenderContext {
     this.discriminator = 'kind',
     this.externalTypeNames = const <String>{},
     this.emitCodecs = true,
+    this.taggedUnions,
+    this.renderSharedTaggedUnions = false,
   }) : naming = naming ?? const Naming();
 
   /// Naming helper used while reserving generated symbols.
@@ -55,6 +58,12 @@ class TypeRenderContext {
   /// Whether private encoding and decoding helpers should be emitted.
   final bool emitCodecs;
 
+  /// Canonical tagged unions discovered before building the generated modules.
+  final TaggedUnionRegistry? taggedUnions;
+
+  /// Whether this context owns the shared tagged union declarations and codecs.
+  final bool renderSharedTaggedUnions;
+
   /// Shared schema base types referenced by this context.
   final Set<String> usedSharedTypeNames = <String>{};
 
@@ -68,9 +77,11 @@ class TypeRenderContext {
   final List<String> warnings = <String>[];
   final Map<String, String> _definitions = <String, String>{};
   final List<String> _definitionOrder = <String>[];
+  final Set<String> _declarationNames = <String>{};
   final Set<String> _reservedTypeNames = <String>{};
   final Map<String, String> _suggestedToReserved = <String, String>{};
   final Map<String, String> _exactTypeOwners = <String, String>{};
+  final _aliasNames = <(String, String), String>{};
 
   /// Sealed type names of discriminated unions already declared in this
   /// context, keyed by structural identity, so a repeated union reuses the
@@ -117,10 +128,23 @@ class TypeRenderContext {
       );
     }
     _reservedTypeNames.add(normalized);
-    _suggestedToReserved[normalized] = normalized;
     _exactTypeOwners[normalized] = owner;
     return normalized;
   }
+
+  /// Allocates the public name of an alias without shadowing its target library.
+  String reserveAliasName(String suggestedName, String target) =>
+      _aliasNames.putIfAbsent((suggestedName, target), () {
+        final base = naming.typeName(suggestedName);
+        var name = base;
+        var suffix = 2;
+        while (_reservedTypeNames.contains(name) ||
+            externalTypeNames.contains(name)) {
+          name = '$base${suffix++}';
+        }
+        _reservedTypeNames.add(name);
+        return name;
+      });
 
   final Map<String, List<String>> _unionCaseNames = <String, List<String>>{};
 
@@ -165,10 +189,11 @@ class TypeRenderContext {
     if (externalTypeNames.contains(name)) {
       return;
     }
+    _declarationNames.add(name);
     _addDefinition(name, code);
   }
 
-  /// Registers a private codec helper when codec emission is enabled.
+  /// Registers a codec helper when codec emission is enabled.
   void addCodec(String name, String code) {
     if (!emitCodecs) {
       return;
@@ -194,8 +219,7 @@ class TypeRenderContext {
   }
 
   /// Public declaration names emitted by this context.
-  Set<String> get declarationNames =>
-      _definitionOrder.where((name) => !name.startsWith('_')).toSet();
+  Set<String> get declarationNames => Set.unmodifiable(_declarationNames);
 }
 
 /// A mapped Dart type plus encode/decode logic for generated bindings.
@@ -279,28 +303,10 @@ class TypeMapper {
   }) {
     final schemaTypes = context.schemaTypes;
     if (!skipSharedType && schemaTypes != null) {
-      var sharedType = schemaTypes.resolve(type, fieldName: fieldName);
-      var nullable = false;
-      if (type is ConvexUnionType) {
-        final members = _flattenUnionMembers(type.value);
-        nullable = members.any(_isNullUnionMember);
-        if (nullable && sharedType == null) {
-          // A nullable schema union can be represented as a nested union.
-          if (!identical(members, type.value)) {
-            sharedType = schemaTypes.resolve(
-              ConvexUnionType(members),
-              fieldName: fieldName,
-            );
-          }
-          // Reuse a matching non-null schema type before local union naming.
-          final nonNull =
-              members.where((member) => !_isNullUnionMember(member)).toList();
-          sharedType ??= schemaTypes.resolve(
-            nonNull.length == 1 ? nonNull.single : ConvexUnionType(nonNull),
-            fieldName: fieldName,
-          );
-        }
-      }
+      final sharedType = schemaTypes.resolve(type, fieldName: fieldName);
+      final nullable =
+          type is ConvexUnionType &&
+          flattenUnionMembers(type.value).any(isNullUnionMember);
       if (sharedType != null) {
         context.usedSharedTypeNames.add(sharedType.name);
         final mapped = mapType(
@@ -624,9 +630,9 @@ class TypeMapper {
     required TypeRenderContext context,
     String? fieldName,
   }) {
-    final members = _flattenUnionMembers(union.value);
-    final nullable = members.any(_isNullUnionMember);
-    final nonNull = members.where((type) => !_isNullUnionMember(type)).toList();
+    final members = flattenUnionMembers(union.value);
+    final nullable = members.any(isNullUnionMember);
+    final nonNull = members.where((type) => !isNullUnionMember(type)).toList();
 
     if (nonNull.isEmpty) {
       // A union of only null members (v.union(v.null(), v.null())) is just
@@ -877,19 +883,45 @@ class TypeMapper {
   }
 
   MappedType _mapDiscriminatedUnion(
-    DiscriminatedUnion union, {
+    DiscriminatedUnion inputUnion, {
     required String suggestedName,
     required TypeRenderContext context,
     required bool nullable,
   }) {
-    final identity = convexTypeIdentity(
-      ConvexUnionType([for (final member in union.members) member.object]),
-    );
+    final shared = context.taggedUnions?.resolve(inputUnion);
+    if (shared != null && !context.renderSharedTaggedUnions) {
+      final alias = context.reserveAliasName(suggestedName, shared.name);
+      context.usedSharedTypeNames.add(shared.name);
+      context.addDeclaration(alias, 'typedef $alias = ${shared.name};');
+      for (final member in shared.union.members) {
+        final target = shared.variantName(member);
+        final variant = context.reserveAliasName(
+          '$alias${member.className}',
+          target,
+        );
+        context.addDeclaration(variant, 'typedef $variant = $target;');
+      }
+      return _namedUnionMappedType(
+        alias,
+        nullable: nullable,
+        shared: true,
+        codecTypeName: shared.name,
+      );
+    }
+    final union = shared?.union ?? inputUnion;
+    final validator = ConvexUnionType([
+      for (final member in union.members) member.object,
+    ]);
+    final identity = convexTypeIdentity(validator);
     final existing = context.discriminatedUnionTypeNames[identity];
     if (existing != null) {
-      return _namedUnionMappedType(existing, nullable: nullable);
+      return _namedUnionMappedType(
+        existing,
+        nullable: nullable,
+        shared: shared != null,
+      );
     }
-    final typeName = context.reserveTypeName(suggestedName);
+    final typeName = context.reserveTypeName(shared?.name ?? suggestedName);
     context.discriminatedUnionTypeNames[identity] = typeName;
     final declaration = StringBuffer(
       'sealed class $typeName {\n  const $typeName();\n',
@@ -902,6 +934,16 @@ class TypeMapper {
     for (final property in metadata) {
       declaration.writeln('  ${property.annotation} get ${property.name};');
     }
+    // Claim variant names before fields whose generated type names might match.
+    final variantNames = {
+      for (final member in union.members)
+        member.literal: context.reserveExactTypeName(
+          shared?.variantName(member) ??
+              context.schemaTypes?.variantName(validator, member.literal) ??
+              member.className,
+          owner: typeName,
+        ),
+    };
     final fieldNames = _naming.resolveFieldNames({
       for (final member in union.members)
         ...member.object.value.keys.where((key) => key != union.discriminator),
@@ -953,10 +995,7 @@ class TypeMapper {
     final decodeCases = <String>[];
 
     for (final member in union.members) {
-      final className = context.reserveExactTypeName(
-        member.className,
-        owner: typeName,
-      );
+      final className = variantNames[member.literal]!;
       final fields = <_DiscriminatedField>[];
       final safeNameToRaw = <String, List<String>>{};
       for (final rawName in member.object.value.keys) {
@@ -1099,59 +1138,94 @@ class TypeMapper {
     }
 
     context.addDeclaration(typeName, declaration.toString().trimRight());
+    final encodeName = _unionCodecName(
+      'encode',
+      typeName,
+      shared: shared != null,
+    );
     context.addCodec(
-      '_encode$typeName',
-      'Map<String, dynamic> _encode$typeName($typeName value) {\n'
-          '  switch (value) {\n'
-          '${encodeCases.join('\n')}\n'
-          '  }\n'
-          '}',
+      encodeName,
+      'Map<String, dynamic> $encodeName($typeName value) {\n'
+      '  switch (value) {\n'
+      '${encodeCases.join('\n')}\n'
+      '  }\n'
+      '}',
     );
     final discriminatorKey = dartSingleQuotedString(union.discriminator);
+    final decodeName = _unionCodecName(
+      'decode',
+      typeName,
+      shared: shared != null,
+    );
     context.addCodec(
-      '_decode$typeName',
-      '$typeName _decode$typeName(dynamic raw) {\n'
-          "  final map = expectMap(raw, label: '$typeName');\n"
-          '  if (!map.containsKey($discriminatorKey)) {\n'
-          '    throw FormatException('
-          '${dartSingleQuotedString('Missing discriminator "${union.discriminator}" for $typeName')}'
-          ');\n'
-          '  }\n'
-          "  final discriminator = expectString(\n"
-          '    map[$discriminatorKey],\n'
-          "    label: '$typeName${_naming.typeName(union.discriminator)}',\n"
-          '  );\n'
-          '  switch (discriminator) {\n'
-          '${decodeCases.join('\n')}\n'
-          '    default:\n'
-          "      throw FormatException(\n"
-          "        'Unknown $typeName discriminator: \$discriminator',\n"
-          '      );\n'
-          '  }\n'
-          '}',
+      decodeName,
+      '$typeName $decodeName(dynamic raw) {\n'
+      "  final map = expectMap(raw, label: '$typeName');\n"
+      '  if (!map.containsKey($discriminatorKey)) {\n'
+      '    throw FormatException('
+      '${dartSingleQuotedString('Missing discriminator "${union.discriminator}" for $typeName')}'
+      ');\n'
+      '  }\n'
+      "  final discriminator = expectString(\n"
+      '    map[$discriminatorKey],\n'
+      "    label: '$typeName${_naming.typeName(union.discriminator)}',\n"
+      '  );\n'
+      '  switch (discriminator) {\n'
+      '${decodeCases.join('\n')}\n'
+      '    default:\n'
+      "      throw FormatException(\n"
+      "        'Unknown $typeName discriminator: \$discriminator',\n"
+      '      );\n'
+      '  }\n'
+      '}',
     );
 
-    return _namedUnionMappedType(typeName, nullable: nullable);
+    return _namedUnionMappedType(
+      typeName,
+      nullable: nullable,
+      shared: shared != null,
+    );
   }
 
-  MappedType _namedUnionMappedType(String typeName, {required bool nullable}) {
+  MappedType _namedUnionMappedType(
+    String typeName, {
+    required bool nullable,
+    required bool shared,
+    String? codecTypeName,
+  }) {
     final dartType =
         nullable
             ? DartNullableType(DartNamedType(typeName))
             : DartNamedType(typeName);
+    final encode = _unionCodecName(
+      'encode',
+      codecTypeName ?? typeName,
+      shared: shared,
+    );
+    final decode = _unionCodecName(
+      'decode',
+      codecTypeName ?? typeName,
+      shared: shared,
+    );
     return MappedType(
       dartType: dartType,
       encode:
           nullable
-              ? _nullableEncode((expression) => '_encode$typeName($expression)')
-              : (expression) => '_encode$typeName($expression)',
+              ? _nullableEncode((expression) => '$encode($expression)')
+              : (expression) => '$encode($expression)',
       decode:
           (expression) =>
               nullable
-                  ? '$expression == null ? null : _decode$typeName($expression)'
-                  : '_decode$typeName($expression)',
+                  ? '$expression == null ? null : $decode($expression)'
+                  : '$decode($expression)',
     );
   }
+
+  String _unionCodecName(
+    String operation,
+    String typeName, {
+    required bool shared,
+  }) => shared ? '$operation$typeName' : '_$operation$typeName';
 
   /// Wraps [innerEncode] so it accepts a nullable expression.
   ///
@@ -1209,32 +1283,6 @@ class TypeMapper {
       )
       ..write('}');
     return buffer.toString();
-  }
-
-  // v.literal(null) admits exactly the same values as v.null().
-  bool _isNullUnionMember(ConvexType type) =>
-      type is ConvexNullType ||
-      (type is ConvexLiteralType && type.value == null);
-
-  /// Replaces every member that is itself a union by its own members, at any
-  /// depth: `v.union(v.union(a, b), c)` admits exactly the values of
-  /// `v.union(a, b, c)`.
-  ///
-  /// Validators composed from shared pieces nest this way (an error union
-  /// built from the error unions of several steps). Without flattening, two
-  /// nested unions are two members with the same runtime shape and the union
-  /// is rejected as ambiguous, although its leaves can be told apart.
-  List<ConvexType> _flattenUnionMembers(List<ConvexType> members) {
-    if (!members.any((type) => type is ConvexUnionType)) {
-      return members;
-    }
-    return <ConvexType>[
-      for (final member in members)
-        if (member is ConvexUnionType)
-          ..._flattenUnionMembers(member.value)
-        else
-          member,
-    ];
   }
 
   List<ConvexType> _removeRedundantLiteralMembers(List<ConvexType> members) {

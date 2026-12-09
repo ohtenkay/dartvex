@@ -3,6 +3,7 @@
 
 import '../runtime.dart';
 import '../schema.dart';
+import '../types.dart';
 
 import 'package:dartvex/dartvex.dart';
 
@@ -28,7 +29,7 @@ class EventsApi {
 
   Future<FieldResult> field() async {
     final raw$ = await _client.query('events:field', const <String, dynamic>{});
-    return _decodeFieldResult(raw$);
+    return decodeChoiceOrTextUniondec5ba1232d6aa60(raw$);
   }
 
   TypedConvexSubscription<FieldResult> fieldSubscribe() {
@@ -41,7 +42,7 @@ class EventsApi {
       subscription$.stream.map(
         (event$) => typedQueryResult<FieldResult>(
           event$,
-          (raw$) => _decodeFieldResult(raw$),
+          (raw$) => decodeChoiceOrTextUniondec5ba1232d6aa60(raw$),
           'events:field',
         ),
       ),
@@ -130,81 +131,11 @@ class EventsApi {
       resizeMutationReference;
 }
 
-enum ChoiceValue {
-  aValue('a'),
-  bValue('b');
+typedef FieldResult = ChoiceOrTextUniondec5ba1232d6aa60;
 
-  const ChoiceValue(this.value);
-  final Object? value;
+typedef FieldResultChoice = ChoiceOrTextUniondec5ba1232d6aa60Choice;
 
-  static ChoiceValue fromJson(dynamic raw) {
-    switch (raw) {
-      case 'a':
-        return ChoiceValue.aValue;
-      case 'b':
-        return ChoiceValue.bValue;
-      default:
-        throw FormatException('Expected one of a, b for ChoiceValue');
-    }
-  }
-}
-
-sealed class FieldResult {
-  const FieldResult();
-}
-
-final class Choice extends FieldResult {
-  const Choice({required this.value});
-
-  final ChoiceValue value;
-
-  /// Returns a copy with the given fields replaced. Nullable fields take
-  /// an [Optional], so `Optional.of(null)` clears them.
-  Choice copyWith({ChoiceValue? value}) => Choice(value: value ?? this.value);
-}
-
-final class Text extends FieldResult {
-  const Text({required this.value});
-
-  final String value;
-
-  /// Returns a copy with the given fields replaced. Nullable fields take
-  /// an [Optional], so `Optional.of(null)` clears them.
-  Text copyWith({String? value}) => Text(value: value ?? this.value);
-}
-
-Map<String, dynamic> _encodeFieldResult(FieldResult value) {
-  switch (value) {
-    case Choice(value: final value):
-      return <String, dynamic>{'kind': 'choice', 'value': value.value};
-    case Text(value: final value):
-      return <String, dynamic>{'kind': 'text', 'value': value};
-  }
-}
-
-FieldResult _decodeFieldResult(dynamic raw) {
-  final map = expectMap(raw, label: 'FieldResult');
-  if (!map.containsKey('kind')) {
-    throw FormatException('Missing discriminator "kind" for FieldResult');
-  }
-  final discriminator = expectString(map['kind'], label: 'FieldResultKind');
-  switch (discriminator) {
-    case 'choice':
-      if (!map.containsKey('value')) {
-        throw FormatException('Missing required field "value" for Choice');
-      }
-      return Choice(value: ChoiceValue.fromJson(map['value']));
-    case 'text':
-      if (!map.containsKey('value')) {
-        throw FormatException('Missing required field "value" for Text');
-      }
-      return Text(value: expectString(map['value'], label: 'TextValue'));
-    default:
-      throw FormatException(
-        'Unknown FieldResult discriminator: $discriminator',
-      );
-  }
-}
+typedef FieldResultText = ChoiceOrTextUniondec5ba1232d6aa60Text;
 
 typedef LabelsResult2Value2 = ({double count});
 
@@ -502,8 +433,8 @@ final ConvexQueryReference<NoArgs, FieldResult> fieldQueryReference =
       name: 'events:field',
       encode: (args) => const <String, dynamic>{},
       decodeArgs: (raw) => const NoArgs(),
-      decode: (raw) => _decodeFieldResult(raw),
-      encodeResult: (value) => _encodeFieldResult(value),
+      decode: (raw) => decodeChoiceOrTextUniondec5ba1232d6aa60(raw),
+      encodeResult: (value) => encodeChoiceOrTextUniondec5ba1232d6aa60(value),
     );
 
 final ConvexQueryReference<NoArgs, LabelsResult> labelsQueryReference =

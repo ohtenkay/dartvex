@@ -3,6 +3,7 @@ import 'package:dart_style/dart_style.dart';
 import '../spec/function_spec.dart';
 import '../spec/schema_spec.dart';
 import '../types/schema_type_registry.dart';
+import '../types/tagged_union_registry.dart';
 import '../types/type_mapper.dart';
 import '../types/union_metadata.dart';
 import 'imports.dart';
@@ -106,13 +107,31 @@ class DartGenerator {
     final tableIdClassNames = _resolveTableIdClassNames(
       _collectTableNames(root),
     );
+    final taggedUnions = TaggedUnionRegistry(
+      [
+        for (final function in spec.publicFunctions) ...[
+          if (function.args is ConvexObjectType) function.args,
+          function.returns,
+        ],
+        for (final sharedType
+            in _schemaTypes?.types ?? const <SharedSchemaType>[])
+          sharedType.type,
+      ],
+      discriminator: discriminator,
+      naming: _naming,
+      schemaTypes: _schemaTypes,
+    );
     final files = <String, String>{};
     final riverpodPaths = <String>[];
     final riverpodMutationPaths = <String>[];
 
     files['runtime.dart'] = _formatOrThrow(_buildRuntimeFile(), 'runtime.dart');
 
-    final sharedTypes = _renderSharedTypes(tableIdClassNames);
+    final sharedTypes = _renderSharedTypes(
+      tableIdClassNames,
+      taggedUnions,
+      warnings,
+    );
     if (sharedTypes != null) {
       files['types.dart'] = _formatOrThrow(sharedTypes, 'types.dart');
     }
@@ -127,6 +146,7 @@ class DartGenerator {
         unionMetadata: _unionMetadata,
         discriminator: discriminator,
         externalTypeNames: _externalTypeNames,
+        taggedUnions: taggedUnions,
       );
       final riverpodDeclarations = <String>[];
       final riverpodMutationDeclarations = <String>[];
@@ -231,22 +251,29 @@ class DartGenerator {
     return GeneratedOutput(files: files, warnings: warnings);
   }
 
-  String? _renderSharedTypes(Map<String, String> tableIdClassNames) {
-    final registry = _schemaTypes;
-    if (registry == null || registry.types.isEmpty) {
+  String? _renderSharedTypes(
+    Map<String, String> tableIdClassNames,
+    TaggedUnionRegistry taggedUnions,
+    List<String> warnings,
+  ) {
+    final schemaTypes = _schemaTypes?.types ?? const <SharedSchemaType>[];
+    final endpointUnions = taggedUnions.types;
+    if (schemaTypes.isEmpty && endpointUnions.isEmpty) {
       _externalTypeNames = const <String>{};
       return null;
     }
     final context = TypeRenderContext(
       naming: _naming,
       discriminator: discriminator,
-      emitCodecs: false,
+      emitCodecs: endpointUnions.isNotEmpty,
+      taggedUnions: taggedUnions,
+      renderSharedTaggedUnions: true,
       tableIdClassNames: tableIdClassNames,
       schemaTypes: _schemaTypes,
       unionMetadata: _unionMetadata,
     );
     final mapper = TypeMapper(naming: _naming);
-    for (final sharedType in registry.types) {
+    for (final sharedType in schemaTypes) {
       mapper.mapType(
         sharedType.type,
         suggestedName: sharedType.name,
@@ -255,6 +282,17 @@ class DartGenerator {
         skipSharedType: true,
       );
     }
+    for (final sharedUnion in endpointUnions) {
+      mapper.mapType(
+        ConvexUnionType([
+          for (final member in sharedUnion.union.members) member.object,
+        ]),
+        suggestedName: sharedUnion.name,
+        context: context,
+        skipSharedType: true,
+      );
+    }
+    warnings.addAll(context.warnings.toSet());
     _externalTypeNames = context.declarationNames;
 
     final imports =

@@ -6,9 +6,35 @@ import 'dart:async';
 import 'package:dartvex/dartvex.dart';
 import 'package:test/test.dart';
 
+import '../goldens/sample/modules/events.dart';
 import '../goldens/sample/runtime.dart';
 
 void main() {
+  test(
+    'generated tagged union aliases construct, match, and decode values',
+    () {
+      const raw = {'kind': 'text', 'value': 'hello'};
+      final result = fieldQueryReference.decode(raw);
+      final text = switch (result) {
+        FieldResultText(:final value) => value,
+        FieldResultChoice() => throw StateError('Expected a text variant'),
+      };
+      expect(text, 'hello');
+      expect(
+        fieldQueryReference.encodeResult(const FieldResultText(value: 'hello')),
+        raw,
+      );
+      expect(
+        () => fieldQueryReference.decode({'kind': 'text'}),
+        throwsFormatException,
+      );
+      expect(
+        () => fieldQueryReference.decode({'kind': 'unknown'}),
+        throwsFormatException,
+      );
+    },
+  );
+
   group('typedQueryResult', () {
     String decodeStatus(dynamic raw) {
       if (raw == 'draft' || raw == 'sent') {
