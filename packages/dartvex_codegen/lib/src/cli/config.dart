@@ -10,7 +10,6 @@ class GenerateConfig {
     required this.verbose,
     required this.watch,
     this.discriminator = 'kind',
-    this.flutterWidgets = false,
     this.riverpod = false,
     this.riverpodMutations = false,
     this.projectDirectory,
@@ -41,9 +40,6 @@ class GenerateConfig {
   /// Object-union field used to select generated sealed subclasses.
   final String discriminator;
 
-  /// Whether to emit typed Flutter query and mutation widgets.
-  final bool flutterWidgets;
-
   /// Whether to emit Riverpod providers for live and paginated queries.
   final bool riverpod;
 
@@ -65,7 +61,6 @@ class GenerateConfig {
       verbose: verbose,
       watch: watch,
       discriminator: discriminator,
-      flutterWidgets: flutterWidgets,
       riverpod: riverpod,
       riverpodMutations: riverpodMutations,
     );
