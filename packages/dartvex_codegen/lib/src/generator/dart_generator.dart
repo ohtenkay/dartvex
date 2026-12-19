@@ -205,7 +205,7 @@ class DartGenerator {
       );
       files['riverpod/providers.dart'] = _formatOrThrow(
         '$generatedFileHeader\n$generatedFileIgnores\n\n'
-            "export '$_riverpodImport' show LiveQueryProvider, convexClientProvider;\n"
+            "export '$_riverpodImport' show LiveQueryProvider, LiveQueryFuture, convexClientProvider;\n"
             "export 'bindings.dart' show convexApiProvider, "
             "PaginatedQueryController, PaginatedQueryProvider;\n"
             '${riverpodPaths.map((file) => "export '$file';").join('\n')}\n',
@@ -1011,7 +1011,7 @@ $generatedFileIgnores
 
 ${imports.render()}
 import '$supportImport' as support\$;
-
+${mutations ? '' : "export '$_riverpodImport' show LiveQueryFuture;\n"}
 ${declarations.join('\n')}
 ''';
   }
@@ -1026,7 +1026,7 @@ import '$_riverpodImport' as support;
 import '../api.dart';
 
 export '$_riverpodImport'
-    show LiveQueryProvider, NoArgs, liveQuery, liveQueryFamily;
+    show LiveQueryProvider, LiveQueryFuture, NoArgs, liveQuery, liveQueryFamily;
 
 /// The generated API for the application client.
 final convexApiProvider = support.Provider<ConvexApi>(

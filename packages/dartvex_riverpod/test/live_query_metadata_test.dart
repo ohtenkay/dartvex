@@ -16,6 +16,111 @@ void main() {
     );
   });
 
+  test('awaits the first result and follows later live query values', () async {
+    final provider = liveQuery(_query);
+    final listener = container.listen(provider.future, (_, _) {});
+    final initial = listener.read();
+    final events = client.streams.single;
+    events.add(const QueryLoading());
+    await Future<void>.delayed(Duration.zero);
+    expect(container.read(provider), isA<AsyncLoading<int>>());
+    events.add(const QuerySuccess(42));
+    expect(await initial, 42);
+    expect(await listener.read(), 42);
+
+    events.add(const QuerySuccess(43));
+    await Future<void>.delayed(Duration.zero);
+    expect(await listener.read(), 43);
+    expect(container.read(provider), const AsyncData(43));
+    expect(client.streams, hasLength(1));
+
+    listener.close();
+    await container.pump();
+    await container.pump();
+    expect(client.cancellations, 1);
+  });
+
+  test('shares a subscription across equivalent family arguments', () async {
+    final family = liveQueryFamily(
+      ConvexQueryReference<int, int>(
+        name: 'counter:get',
+        encode: (id) => {'id': id},
+        decode: (value) => value as int,
+        decodeArgs: (args) => args['id'] as int,
+        encodeResult: (value) => value,
+      ),
+    );
+    final first = container.listen(family(1).future, (_, _) {});
+    final second = container.listen(family(1).future, (_, _) {});
+    final other = container.listen(family(2).future, (_, _) {});
+
+    expect(client.streams, hasLength(2));
+    client.streams.first.add(const QuerySuccess(11));
+    client.streams.last.add(const QuerySuccess(22));
+    expect(await first.read(), 11);
+    expect(await second.read(), 11);
+    expect(await other.read(), 22);
+  });
+
+  test(
+    'query failures reach the future and invalidation permits retry',
+    () async {
+      final provider = liveQuery(_query);
+      final listener = container.listen(provider.future, (_, _) {});
+      final failed = expectLater(
+        listener.read(),
+        throwsA(
+          isA<ConvexException>().having(
+            (error) => error.message,
+            'message',
+            'Specific query failure',
+          ),
+        ),
+      );
+      client.streams.single.add(const QueryError('Specific query failure'));
+      await failed;
+      expect(client.streams, hasLength(1));
+
+      container.invalidate(provider);
+      final retried = listener.read();
+      expect(client.streams, hasLength(2));
+      client.streams.last.add(const QuerySuccess(42));
+      expect(await retried, 42);
+    },
+  );
+
+  test('future reports a closed subscription while loading', () async {
+    final provider = liveQuery(_query);
+    final listener = container.listen(provider.future, (_, _) {});
+    final failed = expectLater(
+      listener.read(),
+      throwsA(
+        isA<ConvexException>().having(
+          (error) => error.message,
+          'message',
+          contains('Live query subscription closed'),
+        ),
+      ),
+    );
+    await client.streams.single.close();
+    await failed;
+  });
+
+  test('composes metadata futures with other Riverpod providers', () async {
+    final provider = liveQueryWithMetadata(_query);
+    final dependent = FutureProvider<int>((ref) async {
+      final result = await ref.watch(provider.future);
+      return result.hasPendingWrites ? -result.value : result.value;
+    });
+    final listener = container.listen(dependent.future, (_, _) {});
+    final events = client.streams.single;
+    events.add(const QuerySuccess(42, hasPendingWrites: true));
+    expect(await listener.read(), -42);
+    events.add(const QuerySuccess(42));
+    await Future<void>.delayed(Duration.zero);
+    expect(await listener.read(), 42);
+  });
+
   test(
     'reports confirmation even when the decoded value is unchanged',
     () async {

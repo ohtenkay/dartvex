@@ -14,6 +14,7 @@ export 'src/pagination.dart';
 export 'src/query.dart'
     show
         LiveQueryProvider,
+        LiveQueryFuture,
         LiveQueryResult,
         liveQuery,
         liveQueryFamily,
