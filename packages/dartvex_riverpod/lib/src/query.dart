@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:dartvex/dartvex.dart';
+import 'package:riverpod/misc.dart' show FutureProviderFamily, Refreshable;
 import 'package:riverpod/riverpod.dart';
 
 import 'client.dart';
@@ -10,6 +11,38 @@ import 'client.dart';
 /// [AsyncError]. Invalidate the provider to retry.
 typedef LiveQueryProvider<T> =
     NotifierProvider<Notifier<AsyncValue<T>>, AsyncValue<T>>;
+
+/// Awaitable access to the current or next live query result.
+extension LiveQueryFuture<T> on LiveQueryProvider<T> {
+  /// Completes with the current value or waits for the first query result.
+  /// Query failures complete the future with an error. Invalidate the live
+  /// query provider to retry.
+  ///
+  /// Use `ref.watch(query.future)` in another provider, or retain a listener
+  /// on `query.future` when awaiting it from a [ProviderContainer] outside UI.
+  Refreshable<Future<T>> get future => _futureFamily<T>()(this).future;
+}
+
+// One typed adapter family per result type, keyed by live query identity.
+// Each adapter is auto-disposed with its listeners; neither the query nor its
+// arguments are retained by this registry.
+final _futureFamilies = <Type, Object>{};
+
+FutureProviderFamily<T, LiveQueryProvider<T>> _futureFamily<T>() =>
+    _futureFamilies.putIfAbsent(
+          T,
+          () => FutureProvider.autoDispose.family<T, LiveQueryProvider<T>>((
+            ref,
+            query,
+          ) {
+            final result = ref.watch(query);
+            if (result case AsyncError(:final error, :final stackTrace)) {
+              Error.throwWithStackTrace(error, stackTrace);
+            }
+            return result.requireValue;
+          }, retry: (_, _) => null),
+        )
+        as FutureProviderFamily<T, LiveQueryProvider<T>>;
 
 /// A decoded query result and whether optimistic writes affect it.
 typedef LiveQueryResult<T> = ({T value, bool hasPendingWrites});

@@ -50,6 +50,25 @@ void main() {
       expect(output.warnings, everyElement(isNot(contains('nebula'))));
     });
 
+    test('exports awaitable live queries from generated Riverpod bindings', () {
+      final output = DartGenerator(generateRiverpod: true).generate(spec);
+      expect(
+        output.files['riverpod/providers.dart'],
+        contains('LiveQueryFuture'),
+      );
+      expect(
+        output.files['riverpod/bindings.dart'],
+        contains('LiveQueryFuture'),
+      );
+      final queries = output.files.entries.where(
+        (entry) => entry.key.startsWith('riverpod/queries/'),
+      );
+      expect(queries, isNotEmpty);
+      for (final query in queries) {
+        expect(query.value, contains('show LiveQueryFuture;'));
+      }
+    });
+
     test('emits the generated header and analyzer suppressions everywhere', () {
       final output = DartGenerator().generate(spec);
 
