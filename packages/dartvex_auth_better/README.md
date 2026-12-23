@@ -370,6 +370,13 @@ All adapter errors are `BetterAuthException`s (a `ConvexException`):
 - `retryable` — `true` for 5xx and 429 responses, network errors
   (including TLS handshake failures), timeouts, and a Convex token response
   that is not JSON (typically a proxy or captive portal page).
+- `statusCode` — the HTTP status of the response behind the failure; `null`
+  for network errors and timeouts, where no response arrived.
+- `isTimeout` — `true` when the request got no answer within
+  `requestTimeout`.
+- `isTransportError` — `true` for network errors (offline, DNS, reset
+  connection, TLS handshake); `false` for timeouts and for failures such as
+  an operation superseded by a newer sign-in.
 - `BetterAuthSessionExpiredException` — the Convex token endpoint rejected
   an existing session with 401/403 (an `AuthSessionEndedError`). A 200
   token response without a token is a plain `BetterAuthException`, and so

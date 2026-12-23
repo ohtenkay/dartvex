@@ -276,7 +276,7 @@ class BetterAuthClient {
         throw _statusError(
             'Better Auth account status request to $path failed', response);
       }
-      _throwIfErrorBody(path, response.body);
+      _throwIfErrorBody(path, response);
       return response;
     }
 
@@ -284,8 +284,10 @@ class BetterAuthClient {
     final session = _decodeObjectBody('$basePath/get-session', sessionResponse);
     final user = _asObject(session['user']);
     if (user?['emailVerified'] is! bool) {
-      throw const BetterAuthException(
-          'Better Auth returned invalid account status.');
+      throw BetterAuthException(
+        'Better Auth returned invalid account status.',
+        statusCode: sessionResponse.statusCode,
+      );
     }
     final accountsResponse = await read('/list-accounts');
     final accounts =
@@ -293,8 +295,10 @@ class BetterAuthClient {
     if (accounts is! List ||
         accounts
             .any((account) => _asObject(account)?['providerId'] is! String)) {
-      throw const BetterAuthException(
-          'Better Auth returned invalid account status.');
+      throw BetterAuthException(
+        'Better Auth returned invalid account status.',
+        statusCode: accountsResponse.statusCode,
+      );
     }
     return (
       emailVerified: user!['emailVerified'] as bool,
@@ -359,6 +363,7 @@ class BetterAuthClient {
       _ => throw BetterAuthException(
           'Better Auth returned an unexpected account deletion response '
           '($basePath$route).',
+          statusCode: response.statusCode,
         ),
     };
   }
@@ -414,6 +419,7 @@ class BetterAuthClient {
         '(status ${response.statusCode}). Sign in again with the new '
         'password. Mobile and desktop clients need the bearer() plugin, and '
         'Flutter web clients must expose set-auth-token through CORS.',
+        statusCode: response.statusCode,
       );
     }
     final replacementToken = _extractSessionToken(response, body);
@@ -441,6 +447,9 @@ class BetterAuthClient {
         'but the replacement session could not be activated: '
         '${error.message} It is being signed out; sign in again with the '
         'new password.',
+        statusCode: error.statusCode,
+        isTimeout: error.isTimeout,
+        isTransportError: error.isTransportError,
       );
     }
   }
@@ -606,6 +615,7 @@ class BetterAuthClient {
         '($path). Two-factor verification is not supported by '
         'BetterAuthClient yet.',
         data: body,
+        statusCode: response.statusCode,
       );
     }
     if (body.containsKey('token') &&
@@ -618,6 +628,7 @@ class BetterAuthClient {
         '(requireEmailVerification) or autoSignIn is disabled; ask the user '
         'to verify their email, then sign in.',
         data: body,
+        statusCode: response.statusCode,
       );
     }
 
@@ -658,6 +669,7 @@ class BetterAuthClient {
     if (response.statusCode == 401 || response.statusCode == 403) {
       throw BetterAuthSessionExpiredException(
         'Failed to fetch Convex token (status ${response.statusCode}).',
+        statusCode: response.statusCode,
       );
     }
     if (response.statusCode != 200) {
@@ -671,6 +683,7 @@ class BetterAuthClient {
       throw BetterAuthException(
         'Convex token response from $path was not valid JSON '
         '(status ${response.statusCode}).',
+        statusCode: response.statusCode,
         retryable: true,
       );
     }
@@ -680,6 +693,7 @@ class BetterAuthClient {
       throw BetterAuthException(
         'Convex token response from $path had no token '
         '(status ${response.statusCode}).',
+        statusCode: response.statusCode,
       );
     }
     return token;
@@ -710,6 +724,7 @@ class BetterAuthClient {
           'Better Auth created a session ($basePath$route) but the Convex '
           'token endpoint rejected it: ${error.message} The new session is '
           'being signed out.',
+          statusCode: error.statusCode,
         );
       }
       rethrow;
@@ -769,12 +784,14 @@ class BetterAuthClient {
         'Better Auth request to $path timed out'
         '${timeout == null ? '' : ' after ${timeout.inMilliseconds} ms'}.',
         retryable: true,
+        isTimeout: true,
       );
     } on http.ClientException catch (error) {
       throw BetterAuthException(
         'Better Auth request to $path failed: '
         '${_redactQuery(error.message, uri)}',
         retryable: true,
+        isTransportError: true,
       );
     } on BetterAuthException {
       rethrow;
@@ -786,6 +803,7 @@ class BetterAuthClient {
         'Better Auth request to $path failed: '
         '${_redactQuery(error.toString(), uri)}',
         retryable: true,
+        isTransportError: true,
       );
     }
   }
@@ -821,6 +839,7 @@ class BetterAuthClient {
       '$prefix (status ${response.statusCode})$detail',
       data: body,
       retryable: _isRetryableStatus(response.statusCode),
+      statusCode: response.statusCode,
     );
   }
 
@@ -839,6 +858,7 @@ class BetterAuthClient {
               if (description != null && description.isNotEmpty)
                 'message': description,
             },
+      statusCode: status,
     );
   }
 
@@ -891,6 +911,7 @@ class BetterAuthClient {
       'Access-Control-Expose-Headers: set-auth-token; browsers cannot read '
       'Set-Cookie. If your endpoint returns a JSON token, it must be a '
       'non-empty string field named "token".',
+      statusCode: response.statusCode,
     );
   }
 
@@ -1022,11 +1043,12 @@ class BetterAuthClient {
     if (response.statusCode != 200) {
       throw _statusError('Better Auth request to $path failed', response);
     }
-    _throwIfErrorBody(path, response.body);
+    _throwIfErrorBody(path, response);
     return response;
   }
 
-  void _throwIfErrorBody(String path, String bodyText) {
+  void _throwIfErrorBody(String path, http.Response response) {
+    final bodyText = response.body;
     if (bodyText.isEmpty) {
       return;
     }
@@ -1051,6 +1073,7 @@ class BetterAuthClient {
       throw BetterAuthException(
         'Better Auth request to $path failed: $detail',
         data: body,
+        statusCode: response.statusCode,
       );
     } on FormatException {
       return;
@@ -1091,6 +1114,7 @@ class BetterAuthClient {
       throw BetterAuthException(
         'Better Auth response from $path was not valid JSON '
         '(status ${response.statusCode}).',
+        statusCode: response.statusCode,
       );
     }
   }
@@ -1104,6 +1128,7 @@ class BetterAuthClient {
       throw BetterAuthException(
         'Better Auth response from $path was not a JSON object '
         '(status ${response.statusCode}).',
+        statusCode: response.statusCode,
       );
     }
     return decoded;
