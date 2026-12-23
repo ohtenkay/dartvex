@@ -1452,6 +1452,8 @@ void main() {
           throwsA(
             isA<BetterAuthException>()
                 .having((error) => error.retryable, 'retryable', isTrue)
+                .having((error) => error.isTransportError, 'isTransportError',
+                    isFalse)
                 .having((error) => error is AuthSessionEndedError,
                     'is AuthSessionEndedError', isFalse),
           ),

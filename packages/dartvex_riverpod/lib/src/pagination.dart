@@ -132,6 +132,7 @@ paginatedQueryFamily<Args, Item, State>(
           status,
           failure,
         ),
+        name: query.name,
       );
   return (args, pageSize) =>
       family((args: QueryArgs(query.encode(args)), pageSize: pageSize));

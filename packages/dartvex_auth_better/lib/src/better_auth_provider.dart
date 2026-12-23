@@ -230,6 +230,7 @@ class ConvexBetterAuthProvider implements AuthProvider<BetterAuthSession> {
           'The $kind Better Auth session is no longer valid'
           '${rejection == null ? '' : ' (${rejection.message})'}; the current '
           'session was kept.',
+          statusCode: rejection?.statusCode,
         );
       }
       if (isRefresh) {

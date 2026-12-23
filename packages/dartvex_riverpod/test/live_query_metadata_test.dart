@@ -217,6 +217,70 @@ void main() {
       ),
     );
   });
+
+  test('observers can identify the failed query by function name', () async {
+    final observer = _FailureObserver();
+    final container = ProviderContainer.test(
+      observers: [observer],
+      overrides: [convexClientProvider.overrideWithValue(client)],
+    );
+    final family = liveQueryFamily(
+      ConvexQueryReference<int, int>(
+        name: 'counter:byId',
+        encode: (id) => {'id': id},
+        decode: (value) => value as int,
+        decodeArgs: (args) => args['id'] as int,
+        encodeResult: (value) => value,
+      ),
+    );
+    container
+      ..listen(liveQuery(_query), (_, _) {})
+      ..listen(family(1), (_, _) {})
+      ..listen(liveQueryWithMetadata(_query), (_, _) {});
+    for (final events in client.streams) {
+      events.add(const QueryError('failed'));
+    }
+    await Future<void>.delayed(Duration.zero);
+
+    expect(observer.updates, ['counter:get', 'counter:byId', 'counter:get']);
+    expect(observer.failures, 0);
+  });
+
+  test('paginated providers are named after their function', () {
+    final family = paginatedQueryFamily<NoArgs, int, int>(
+      ConvexPaginatedQueryReference(
+        name: 'counter:page',
+        encode: (_) => {},
+        decodeItem: (value) => value as int,
+      ),
+      wrap: (_, _) => throw UnimplementedError(),
+      status: (_) => ConvexPaginationStatus.exhausted,
+      failure: (_, _) => 0,
+    );
+
+    expect(family(const NoArgs(), 10).name, 'counter:page');
+  });
+}
+
+final class _FailureObserver extends ProviderObserver {
+  final updates = <String?>[];
+  int failures = 0;
+
+  @override
+  void didUpdateProvider(
+    ProviderObserverContext context,
+    Object? previousValue,
+    Object? newValue,
+  ) {
+    if (newValue is AsyncError) updates.add(context.provider.name);
+  }
+
+  @override
+  void providerDidFail(
+    ProviderObserverContext context,
+    Object error,
+    StackTrace stackTrace,
+  ) => failures++;
 }
 
 final _query = ConvexQueryReference<NoArgs, int>(

@@ -9,6 +9,10 @@ import 'client.dart';
 
 /// A provider that owns a Convex subscription. Unexpected closure emits an
 /// [AsyncError]. Invalidate the provider to retry.
+///
+/// The provider's `name` is the Convex function name, so a `ProviderObserver`
+/// can identify the query. Failures are [AsyncError] values: observers receive
+/// them in `didUpdateProvider` or `didAddProvider`, not in `providerDidFail`.
 typedef LiveQueryProvider<T> =
     NotifierProvider<Notifier<AsyncValue<T>>, AsyncValue<T>>;
 
@@ -56,6 +60,7 @@ LiveQueryProvider<T> liveQuery<T>(ConvexQueryReference<NoArgs, T> query) =>
         query.decode,
         (value, _) => value,
       ),
+      name: query.name,
     );
 
 /// Creates live providers keyed by the encoded Convex arguments.
@@ -87,6 +92,7 @@ LiveQueryProvider<R> Function(Args) _liveQueryFamily<Args, T, R>(
   final family = NotifierProvider.autoDispose
       .family<_LiveQuery<T, R>, AsyncValue<R>, QueryArgs>(
         (key) => _LiveQuery(query.name, key.decode(), query.decode, project),
+        name: query.name,
       );
   return (args) => family(QueryArgs(query.encode(args)));
 }

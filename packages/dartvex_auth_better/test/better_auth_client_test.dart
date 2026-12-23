@@ -1191,6 +1191,13 @@ void main() {
               .having((error) => error.code, 'code', 'EMAIL_NOT_VERIFIED')
               .having((error) => error.data, 'data', isA<Map>())
               .having((error) => error.retryable, 'retryable', isFalse)
+              .having((error) => error.statusCode, 'statusCode', 403)
+              .having((error) => error.isTimeout, 'isTimeout', isFalse)
+              .having(
+                (error) => error.isTransportError,
+                'isTransportError',
+                isFalse,
+              )
               .having(
                 (error) => error.message,
                 'message',
@@ -1222,7 +1229,9 @@ void main() {
             throwsA(
               isA<BetterAuthException>()
                   .having((error) => error.retryable, 'retryable', isTrue)
-                  .having((error) => error.code, 'code', 'X'),
+                  .having((error) => error.code, 'code', 'X')
+                  .having((error) => error.statusCode, 'statusCode', status)
+                  .having((error) => error.isTimeout, 'isTimeout', isFalse),
             ),
             reason: '${entry.key} $status',
           );
@@ -1245,6 +1254,13 @@ void main() {
                 (error) => error.message,
                 'message',
                 contains('Connection refused'),
+              )
+              .having((error) => error.statusCode, 'statusCode', isNull)
+              .having((error) => error.isTimeout, 'isTimeout', isFalse)
+              .having(
+                (error) => error.isTransportError,
+                'isTransportError',
+                isTrue,
               ),
         ),
       );
@@ -1270,6 +1286,11 @@ void main() {
                 (error) => error.message,
                 'message',
                 contains('CERTIFICATE_VERIFY_FAILED'),
+              )
+              .having(
+                (error) => error.isTransportError,
+                'isTransportError',
+                isTrue,
               ),
         ),
       );
@@ -1323,7 +1344,70 @@ void main() {
                 (error) => error.message,
                 'message',
                 contains('timed out'),
+              )
+              .having((error) => error.statusCode, 'statusCode', isNull)
+              .having((error) => error.isTimeout, 'isTimeout', isTrue)
+              .having(
+                (error) => error.isTransportError,
+                'isTransportError',
+                isFalse,
               ),
+        ),
+      );
+    });
+
+    test('a rejected Convex token keeps its status', () async {
+      for (final status in <int>[401, 403]) {
+        final mock = MockClient(
+          (request) async => request.url.path.endsWith('/convex/token')
+              ? http.Response('', status)
+              : http.Response(
+                  jsonEncode({
+                    'token': 'ses',
+                    'user': {'id': 'u', 'email': 'a@b.com'},
+                    'session': {'token': 'ses'},
+                  }),
+                  200,
+                ),
+        );
+        final client = BetterAuthClient(baseUrl: baseUrl, httpClient: mock);
+
+        await expectLater(
+          client.getSession(sessionToken: 'ses'),
+          throwsA(
+            isA<BetterAuthSessionExpiredException>()
+                .having((error) => error.statusCode, 'statusCode', status),
+          ),
+        );
+        // A new session wraps the rejection in a plain exception.
+        await expectLater(
+          client.signIn(email: 'a@b.com', password: 'p'),
+          throwsA(
+            allOf(
+              isNot(isA<BetterAuthSessionExpiredException>()),
+              isA<BetterAuthException>()
+                  .having((error) => error.statusCode, 'statusCode', status),
+            ),
+          ),
+        );
+      }
+    });
+
+    test('a 200 answer with an error body reports status 200', () async {
+      final mock = MockClient(
+        (request) async => http.Response(
+          jsonEncode({'code': 'X', 'message': 'failed'}),
+          200,
+        ),
+      );
+      final client = BetterAuthClient(baseUrl: baseUrl, httpClient: mock);
+
+      await expectLater(
+        () => client.signIn(email: 'a@b.com', password: 'p'),
+        throwsA(
+          isA<BetterAuthException>()
+              .having((error) => error.code, 'code', 'X')
+              .having((error) => error.statusCode, 'statusCode', 200),
         ),
       );
     });

@@ -10,7 +10,8 @@ import 'package:dartvex/dartvex.dart'
 ///
 /// [retryable] is `true` for failures that may succeed when retried: HTTP 5xx
 /// and 429 responses, network errors (offline, DNS failure, reset
-/// connection) and request timeouts.
+/// connection) and request timeouts. Use [statusCode], [isTransportError] and
+/// [isTimeout] to tell these apart.
 class BetterAuthException extends ConvexException {
   /// Creates a Better Auth exception.
   const BetterAuthException(
@@ -18,7 +19,28 @@ class BetterAuthException extends ConvexException {
     super.data,
     super.logLines,
     super.retryable,
+    this.statusCode,
+    this.isTimeout = false,
+    this.isTransportError = false,
   });
+
+  /// The HTTP status of the response behind this failure, or `null` when no
+  /// response arrived (network errors, timeouts) or none was involved.
+  ///
+  /// It can be a success status: a 200 answer with an error body or an
+  /// unusable body also fails with this exception.
+  final int? statusCode;
+
+  /// Whether the request got no answer within
+  /// `BetterAuthClient.requestTimeout`.
+  final bool isTimeout;
+
+  /// Whether the request failed before a complete response arrived: offline,
+  /// DNS failure, reset connection or TLS handshake failure.
+  ///
+  /// `false` for timeouts (see [isTimeout]) and for failures that are not
+  /// about the network, such as an operation superseded by a newer sign-in.
+  final bool isTransportError;
 
   /// The Better Auth error code from [data] (for example
   /// `INVALID_EMAIL_OR_PASSWORD`), or `null` when none was returned.
@@ -61,7 +83,7 @@ class BetterAuthException extends ConvexException {
 class BetterAuthSessionExpiredException extends BetterAuthException
     implements AuthSessionEndedError {
   /// Creates a session-expired exception.
-  const BetterAuthSessionExpiredException(super.message);
+  const BetterAuthSessionExpiredException(super.message, {super.statusCode});
 
   @override
   String get _typeName => 'BetterAuthSessionExpiredException';
@@ -82,6 +104,7 @@ class BetterAuthEmailVerificationRequiredException extends BetterAuthException {
   const BetterAuthEmailVerificationRequiredException(
     super.message, {
     super.data,
+    super.statusCode,
   });
 
   /// The `user` object returned by Better Auth, if any.
@@ -111,6 +134,7 @@ class BetterAuthTwoFactorRequiredException extends BetterAuthException {
   const BetterAuthTwoFactorRequiredException(
     super.message, {
     super.data,
+    super.statusCode,
   });
 
   /// The second-factor methods Better Auth offered, if it listed any.
